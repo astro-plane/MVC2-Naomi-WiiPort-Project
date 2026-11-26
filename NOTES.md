@@ -40,3 +40,16 @@ Conclusion: the character-data path (moves, hitboxes, AI) works on big-endian wi
 Caveats: one character of 59; clang, not devkitPPC GCC; the game's other readers of that data (via DATA_ADRS/FILE_PART
 macros) not yet compiled for BE; textures, sound banks and the ROM-resident program data still to do.
 Note: the Wii build must load this blob instead of the ROM region at 0x250000 (a hook in the port's ROM layer).
+
+## Spike result 3 (done): program data left in place
+Compiled all 669 arcade `src/*.c` for 32-bit with clang (-std=gnu89 and a few warnings off; 668 compile, shl23_00.c needs
+the port's override) and listed every symbol the game uses but no file defines (211): 196 are Sega library routines
+(code the port reimplements or stubs), 7 are fixed buffers after the data section (LightFragmentBuffer, ScreenVertexBuffer,
+nlaJAMMA*, unk_0D852038), 8 are host/port names. **None** lies in the arcade program's initialised-data range
+(0x0C227460-0x0C269AF4). So the game's own tables are all compiled C (native endianness on the Wii), and the raw SH-4 program
+image that board_start()/load_program() copies into RAM looks unnecessary for the game's data on a big-endian host.
+Caveats: arcade main sources only (not src/lib/ modules compiled separately, not the Dreamcast program); names matched
+through symbols.txt; clang not GCC; the port's host_reloc table (pointers.tsv, 54.6k entries) still has to be understood:
+it may exist for reasons beyond data-in-place (not checked).
+Remaining endianness work: textures/pictures (lz_unpack16 streams to the renderer), sound banks -> AICA emulation (port/snd), save data
+(vms.c, ranking.c), stream_tbl/ROM header reads in naomi_board.c (memcpy of LE words: swap there).
