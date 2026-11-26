@@ -30,3 +30,13 @@ the little-endian build. Checked sizes only, with clang not devkitPPC GCC, not a
 from SHC's, so offsets inside a part differ from the original ROM; fine if nothing hard-codes offsets inside parts (unchecked).
 lz_unpack16 (src/pl_char.c:401) is purely 16-bit-word based, so a BE-packed blob (chrpack with `>H`) should round-trip. Not yet tested.
 Next: BE chrpack variant, run lz_unpack16 on it, link parts at 0 and check offset tables.
+
+## Spike result 2 (done)
+Built Ryu's (char 00) nine parts for big-endian PPC (clang, linker script placing everything in one section at 0),
+packed them with `tools/chrpack_be.py` (upstream's LZ packer, big-endian words), then ran upstream's real `lz_unpack16`
+(extracted from src/pl_char.c, compiled for BE PPC) in the Unicorn emulator (PPC32 big-endian).
+Result: the 37,568-byte unpacked blob matches the expected bytes exactly, and atck00_tbl reads as sane big-endian offsets.
+Conclusion: the character-data path (moves, hitboxes, AI) works on big-endian with no runtime swapping.
+Caveats: one character of 59; clang, not devkitPPC GCC; the game's other readers of that data (via DATA_ADRS/FILE_PART
+macros) not yet compiled for BE; textures, sound banks and the ROM-resident program data still to do.
+Note: the Wii build must load this blob instead of the ROM region at 0x250000 (a hook in the port's ROM layer).
