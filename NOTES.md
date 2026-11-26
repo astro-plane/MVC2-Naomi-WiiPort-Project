@@ -23,3 +23,10 @@ All existing hosts are little-endian; Wii is big-endian.
 
 ## Milestones
 Spike (endianness) -> game loop in Dolphin w/ placeholder renderer -> GX renderer -> input/audio/SD loading.
+
+## Spike result 1 (done)
+`tools/spike_be_chardata.py`: all 531 data/*.c compile for big-endian PowerPC (clang 18) and every symbol's size matches
+the little-endian build. Checked sizes only, with clang not devkitPPC GCC, not against ROM bytes. Section order differs
+from SHC's, so offsets inside a part differ from the original ROM; fine if nothing hard-codes offsets inside parts (unchecked).
+lz_unpack16 (src/pl_char.c:401) is purely 16-bit-word based, so a BE-packed blob (chrpack with `>H`) should round-trip. Not yet tested.
+Next: BE chrpack variant, run lz_unpack16 on it, link parts at 0 and check offset tables.
