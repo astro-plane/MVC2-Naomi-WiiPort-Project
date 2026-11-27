@@ -76,12 +76,23 @@ set(NAOMI_SOURCES
 add_library(mvc2_port OBJECT ${NAOMI_SOURCES})
 target_include_directories(mvc2_port PRIVATE ${PORT}/include ${PORT}/sys ${PORT}/render ${PORT}/nl ${PORT}/snd)
 set_source_files_properties(${PORT}/naomi/nl_am.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/include)
+# upstream's naomi_map_ram has no Wii branch (it returns 0): renamed away, start_wii.c has the Wii's
+set_source_files_properties(${PORT}/naomi/naomi_board.c PROPERTIES COMPILE_DEFINITIONS naomi_map_ram=naomi_map_ram_unused)
 target_compile_options(mvc2_port PRIVATE ${HOST_OPTS})
 
 add_library(mvc2_dc OBJECT ${PORT}/dc/dc_board.c ${PORT}/dc/dc_gd.c ${PORT}/dc/dc_shinobi.c ${PORT}/dc/dc_adx.c
             ${PORT}/dc/dc_vmu.c ${PORT}/dc/dc_image.c)
 target_include_directories(mvc2_dc PRIVATE ${PORT}/include ${GAME}/include ${PORT}/snd)
 target_compile_options(mvc2_dc PRIVATE ${HOST_OPTS})
+
+# libchdr (upstream's copy), for a disc image in a CHD
+set(CHDR ${PORT}/ext/libchdr)
+file(GLOB CHDR_SOURCES ${CHDR}/src/*.c)
+add_library(mvc2_chdr STATIC ${CHDR_SOURCES} ${CHDR}/deps/lzma-26.02/src/LzmaDec.c ${CHDR}/deps/miniz-3.1.2/miniz.c
+            ${CHDR}/deps/zstd-1.5.7/zstddeclib.c)
+target_compile_definitions(mvc2_chdr PRIVATE MINIZ_NO_ARCHIVE_APIS MINIZ_NO_DEFLATE_APIS MINIZ_NO_STDIO MINIZ_NO_TIME
+                           WANT_RAW_DATA_SECTOR=0 WANT_SUBCODE=0 VERIFY_BLOCK_CRC=0 LOWRAM_TARGET=0)
+target_compile_options(mvc2_chdr PRIVATE -O2 -w ${COMMON})
 
 add_library(mvc2_sys OBJECT ${WIIPORT}/coro_ppc.c ${WIIPORT}/divzero_ppc.c)
 target_include_directories(mvc2_sys PRIVATE ${PORT}/include ${PORT}/sys)
@@ -173,18 +184,23 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/mvc2dc_host.o
     DEPENDS mvc2_port mvc2_lib mvc2_dc mvc2_span_begin mvc2_span_end $<TARGET_OBJECTS:mvc2_port>
             $<TARGET_OBJECTS:mvc2_lib> $<TARGET_OBJECTS:mvc2_dc> ${HOST_RSP}
     COMMENT "Making the host's layers one relocatable")
-add_custom_target(pipeline ALL DEPENDS ${CMAKE_BINARY_DIR}/dc.o ${CMAKE_BINARY_DIR}/mvc2dc_host.o)
+add_custom_target(pipeline ALL DEPENDS ${CMAKE_BINARY_DIR}/dc.o ${CMAKE_BINARY_DIR}/mvc2dc_host.o mvc2_chdr)
 
 if(NOT WII_PIPELINE_ONLY AND EXISTS ${WIIPORT}/main_wii.c)
     set_source_files_properties(${CMAKE_BINARY_DIR}/dc.o ${CMAKE_BINARY_DIR}/mvc2dc_host.o
                                 PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
     add_executable(mvc2wii ${CMAKE_BINARY_DIR}/dc.o ${CMAKE_BINARY_DIR}/mvc2dc_host.o $<TARGET_OBJECTS:mvc2_sys>
-                   ${PORT}/sys/restart.c ${WIIPORT}/main_wii.c)
-    target_include_directories(mvc2wii PRIVATE ${PORT}/include ${PORT}/render ${PORT}/snd)
+                   ${PORT}/sys/restart.c ${WIIPORT}/main_wii.c ${WIIPORT}/start_wii.c)
+    target_include_directories(mvc2wii PRIVATE ${PORT}/include ${PORT}/render ${PORT}/snd ${WIIPORT})
     target_compile_definitions(mvc2wii PRIVATE MVC2_DC)
     target_compile_options(mvc2wii PRIVATE ${HOST_OPTS})
     target_link_options(mvc2wii PRIVATE @${OUT}/host_defsyms.rsp)
     set_property(TARGET mvc2wii APPEND PROPERTY LINK_DEPENDS ${OUT}/host_defsyms.rsp)
-    target_link_libraries(mvc2wii PRIVATE fat ogc m)
-    ogc_create_dol(mvc2wii)
+    target_link_libraries(mvc2wii PRIVATE mvc2_chdr wiiuse bte fat ogc m)
+    if(COMMAND ogc_create_dol)
+        ogc_create_dol(mvc2wii)
+    else()
+        find_program(ELF2DOL elf2dol HINTS $ENV{DEVKITPRO}/tools/bin REQUIRED)
+        add_custom_command(TARGET mvc2wii POST_BUILD COMMAND ${ELF2DOL} $<TARGET_FILE:mvc2wii> ${CMAKE_BINARY_DIR}/mvc2wii.dol)
+    endif()
 endif()

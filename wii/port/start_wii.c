@@ -1,0 +1,236 @@
+/*
+ * start_wii.c  The Wii's side of what upstream's front ends supply: the memory map for the game's RAM, which game to
+ * run (the Dreamcast's only), settings, saves, and the allocation hooks. AGPL-3.0, like the rest of the project.
+ */
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <gccore.h>
+#include <malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "naomi_host.h"
+#include "wii_front.h"
+
+/* ---- the game's RAM at its own address: MEM2's first MVC2_RAM_SIZE bytes through a spare data BAT ---- */
+/* (checked in Dolphin by tests/probe_bat: DBAT7 was free, and the words at both ends read back) */
+int naomi_map_ram(void) {
+    unsigned size = NAOMI_RAM_SIZE;
+    unsigned bl = (size >> 17) - 1;                  /* 128 KB units */
+    unsigned u = (unsigned)NAOMI_RAM_BASE | (bl << 2) | 3;
+    unsigned l = 0x10000000u | 0x02 | 0x10;          /* MEM2's start, read/write, coherent */
+    volatile unsigned* a = (volatile unsigned*)(uintptr_t)NAOMI_RAM_BASE;
+    __asm__ volatile("mtspr 575,%0\n mtspr 574,%1\n isync\n sync" : : "r"(l), "r"(u));
+    /* MEM2 below this is the game's: libogc must not hand it out */
+    SYS_SetArena2Lo((void*)(0x90000000u + size));
+    a[0] = 0x12345678;
+    a[(size / 4) - 1] = 0xCAFEF00D;
+    if (a[0] != 0x12345678 || a[(size / 4) - 1] != 0xCAFEF00D) {
+        return 0;
+    }
+    memset((void*)a, 0, size);
+    return 1;
+}
+
+/* ---- allocation: libogc's heap (MEM1), then MEM2 above the game's RAM, which is never given back ---- */
+static void* mem2_alloc(size_t bytes) {
+    uintptr_t lo = ((uintptr_t)SYS_GetArena2Lo() + 31) & ~(uintptr_t)31;
+    size_t n = (bytes + 31) & ~(size_t)31;
+    if (lo + n > (uintptr_t)SYS_GetArena2Hi()) {
+        return NULL;
+    }
+    SYS_SetArena2Lo((void*)(lo + n));
+    return (void*)lo;
+}
+
+void* host_try_malloc(size_t bytes) {
+    void* p = malloc(bytes);
+    if (p == NULL && bytes >= 4096) {
+        p = mem2_alloc(bytes);
+    }
+    return p;
+}
+
+void* host_try_calloc(size_t n, size_t size) {
+    size_t bytes = n * size;
+    void* p = host_try_malloc(bytes);
+    if (p != NULL) {
+        memset(p, 0, bytes);
+    }
+    return p;
+}
+
+void host_out_of_memory(const char* what, size_t bytes) {
+    wii_stop("Out of memory", what, (unsigned long)bytes);
+}
+
+/* ---- files ---- */
+const char* host_save_path(const char* name) {
+    static char path[256];
+    snprintf(path, sizeof path, WII_HOME "/%s", name);
+    return path;
+}
+
+int sdl_save_later(const char* name, const void* data, int size) {
+    (void)name, (void)data, (void)size;
+    return 0;                                       /* written at once, by the game's thread */
+}
+
+int host_dir_list(const char* dir, void (*add)(const char* name, long size)) {
+    DIR* d = opendir(dir);
+    struct dirent* e;
+    if (d == NULL) {
+        return 0;
+    }
+    while ((e = readdir(d)) != NULL) {
+        char path[512];
+        struct stat st;
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) {
+            add(e->d_name, (long)st.st_size);
+        }
+    }
+    closedir(d);
+    return 1;
+}
+
+/* ---- settings: mvc2.cfg, "key = value" lines ---- */
+#define CFG_KEYS 32
+static struct {
+    char key[32];
+    char value[256];
+} cfg[CFG_KEYS];
+static int cfg_n;
+
+static void cfg_keep(const char* key, const char* value) {
+    int i;
+    for (i = 0; i < cfg_n && strcmp(cfg[i].key, key) != 0; i++) {
+    }
+    if (i == CFG_KEYS) {
+        return;
+    }
+    if (i == cfg_n) {
+        cfg_n++;
+        snprintf(cfg[i].key, sizeof cfg[i].key, "%s", key);
+    }
+    snprintf(cfg[i].value, sizeof cfg[i].value, "%s", value);
+}
+
+static void cfg_read(void) {
+    char line[300];
+    FILE* f = fopen(WII_HOME "/mvc2.cfg", "r");
+    while (f != NULL && fgets(line, sizeof line, f) != NULL) {
+        char* eq = strchr(line, '=');
+        char *k, *v, *end;
+        if (line[0] == '#' || eq == NULL) {
+            continue;
+        }
+        *eq = 0;
+        for (k = line; *k == ' ' || *k == '\t'; k++) {
+        }
+        for (end = eq; end > k && (end[-1] == ' ' || end[-1] == '\t'); end--) {
+        }
+        *end = 0;
+        for (v = eq + 1; *v == ' ' || *v == '\t'; v++) {
+        }
+        v[strcspn(v, "\r\n")] = 0;
+        cfg_keep(k, v);
+    }
+    if (f != NULL) {
+        fclose(f);
+    }
+}
+
+const char* config_get(const char* key) {
+    int i;
+    for (i = 0; i < cfg_n; i++) {
+        if (strcmp(cfg[i].key, key) == 0) {
+            return cfg[i].value[0] != 0 ? cfg[i].value : NULL;
+        }
+    }
+    return NULL;
+}
+
+void config_set(const char* key, const char* value) {
+    FILE* f;
+    int i;
+    cfg_keep(key, value);
+    f = fopen(WII_HOME "/mvc2.cfg", "w");
+    if (f == NULL) {
+        return;
+    }
+    for (i = 0; i < cfg_n; i++) {
+        fprintf(f, "%s = %s\n", cfg[i].key, cfg[i].value);
+    }
+    fclose(f);
+}
+
+/* ---- which game: the Dreamcast's, from an image or the files in WII_HOME/disc (or dc = in mvc2.cfg) ---- */
+static char told[1500];
+static int why;
+static const char* disc;
+
+int pick_why(void) {
+    return why;
+}
+
+const char* pick_message(void) {
+    return told;
+}
+
+const char* game_title(void) {
+    return "Marvel vs. Capcom 2 (Dreamcast)";
+}
+
+int pick_game(int argc, char** argv) {
+    const char* missing;
+    (void)argc, (void)argv;
+    why = PICK_QUIT;
+    told[0] = 0;
+    cfg_read();
+    disc = config_get("dc") != NULL ? config_get("dc") : WII_HOME "/disc";
+    missing = dc_disc_check(disc);
+    if (missing != NULL) {
+        why = PICK_NO_DC;
+        snprintf(told, sizeof told,
+                 "The Dreamcast disc was not found.\n\nPut an image of your USA disc (.cue with its .bin files, .gdi,\n"
+                 ".iso or .chd), or its files, in\n  %s\non the SD card (or set dc = in " WII_HOME "/mvc2.cfg).\n\n%s is missing or the wrong size.",
+                 disc, missing);
+        return 0;
+    }
+    host_log("dreamcast mode, from %s", disc);
+    return 1;
+}
+
+static void unpack_progress(uint32_t done, uint32_t total) {
+    static unsigned shown = ~0u;
+    unsigned pct = total > 0 ? (unsigned)((uint64_t)done * 100 / total) : 0;
+    if (pct / 5 != shown) {
+        shown = pct / 5;
+        wii_say("Unpacking the disc's files: %u%%", pct);
+    }
+}
+
+int start_game(void) {
+    const char* unlock = config_get("unlock");
+    host_unlock = unlock != NULL && strcmp(unlock, "all") == 0;
+    host_freeplay = config_get("freeplay") != NULL && strcmp(config_get("freeplay"), "on") == 0;
+    if (!dc_gd_mount(disc) && dc_disc_missing(disc) != NULL) {
+        const char* err = dc_image_unpack(disc, unpack_progress);
+        if (err != NULL || dc_disc_missing(disc) != NULL) {
+            snprintf(told, sizeof told, "The disc image could not be used: %s", err != NULL ? err : dc_disc_missing(disc));
+            host_log("%s", told);
+            why = PICK_BAD_DISC;
+            return 0;
+        }
+    }
+    host_keep_program(&dc_program);
+    return dc_init(&dc_program, disc);
+}
+
+int switch_game(void) {
+    return 1;                                       /* one game only */
+}

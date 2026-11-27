@@ -1,0 +1,208 @@
+/*
+ * main_wii.c  The Wii front end: video (the software renderer's frame as YCbCr), controllers, and the game's loop.
+ * Audio and the GX renderer come later. AGPL-3.0, like the rest of the project.
+ */
+
+#include <fat.h>
+#include <gccore.h>
+#include <malloc.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <wiiuse/wpad.h>
+
+#include "naomi_host.h"
+#include "naomi_input.h"
+#include "rd.h"
+#include "wii_front.h"
+
+static void* xfb[2];
+static GXRModeObj* rmode;
+static int cur;
+static uint32_t* frame;
+static HOST_INPUT input;
+static unsigned presented;
+static int quit_req;
+
+/* ---- messages ---- */
+void wii_say(const char* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    printf("\n");
+}
+
+static void wait_home(void) {
+    for (;;) {
+        WPAD_ScanPads();
+        PAD_ScanPads();
+        if ((WPAD_ButtonsDown(0) & WPAD_BUTTON_HOME) || (PAD_ButtonsDown(0) & PAD_BUTTON_START)) {
+            break;
+        }
+        VIDEO_WaitVSync();
+    }
+}
+
+void wii_stop(const char* title, const char* what, unsigned long n) {
+    printf("\n%s: %s (%lu)\n\nHOME to exit\n", title, what, n);
+    host_log("%s: %s (%lu)", title, what, n);
+    wait_home();
+    exit(1);
+}
+
+/* ---- video ---- */
+static void video_start(void) {
+    VIDEO_Init();
+    rmode = VIDEO_GetPreferredMode(NULL);
+    if (VIDEO_GetCurrentTvMode() == VI_PAL) {
+        rmode = &TVEurgb60Hz480IntDf;                /* the game runs at 60 */
+    }
+    xfb[0] = SYS_AllocateFramebuffer(rmode);
+    xfb[1] = SYS_AllocateFramebuffer(rmode);
+    VIDEO_Configure(rmode);
+    VIDEO_ClearFrameBuffer(rmode, xfb[0], COLOR_BLACK);
+    VIDEO_ClearFrameBuffer(rmode, xfb[1], COLOR_BLACK);
+    console_init(xfb[0], 20, 20, rmode->fbWidth, rmode->xfbHeight, rmode->fbWidth * VI_DISPLAY_PIX_SZ);
+    VIDEO_SetNextFramebuffer(xfb[0]);
+    VIDEO_SetBlack(FALSE);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    if (rmode->viTVMode & VI_NON_INTERLACE) {
+        VIDEO_WaitVSync();
+    }
+    printf("\x1b[2;0H");
+}
+
+/* a frame of ARGB pixels (640x480) as YCbCr 4:2:2, Y0 Cb Y1 Cr to a word (BT.601) */
+static void to_xfb(const uint32_t* src, uint32_t* dst, int w, int h, int dst_words_per_line) {
+    int x, y;
+    for (y = 0; y < h; y++) {
+        const uint32_t* s = src + y * RD_WIDTH;
+        uint32_t* d = dst + y * dst_words_per_line;
+        for (x = 0; x < w; x += 2) {
+            uint32_t a = s[x], b = s[x + 1];
+            int r0 = a >> 16 & 255, g0 = a >> 8 & 255, b0 = a & 255;
+            int r1 = b >> 16 & 255, g1 = b >> 8 & 255, b1 = b & 255;
+            int y0 = ((66 * r0 + 129 * g0 + 25 * b0 + 128) >> 8) + 16;
+            int y1 = ((66 * r1 + 129 * g1 + 25 * b1 + 128) >> 8) + 16;
+            int r = (r0 + r1) >> 1, g = (g0 + g1) >> 1, bl = (b0 + b1) >> 1;
+            int cb = ((-38 * r - 74 * g + 112 * bl + 128) >> 8) + 128;
+            int cr = ((112 * r - 94 * g - 18 * bl + 128) >> 8) + 128;
+            d[x >> 1] = (uint32_t)y0 << 24 | (uint32_t)cb << 16 | (uint32_t)y1 << 8 | (uint32_t)cr;
+        }
+    }
+}
+
+void host_present(void) {
+    presented++;
+    if (rd_discard) {
+        rd_begin_frame();
+        return;
+    }
+    rd_end_frame(frame, RD_WIDTH);
+    to_xfb(frame, xfb[cur], RD_WIDTH, RD_HEIGHT, rmode->fbWidth / 2);
+    DCFlushRange(xfb[cur], VIDEO_GetFrameBufferSize(rmode));
+    VIDEO_SetNextFramebuffer(xfb[cur]);
+    VIDEO_Flush();
+    cur ^= 1;
+    VIDEO_WaitVSync();
+    rd_begin_frame();
+}
+
+/* ---- controllers: a GameCube pad, or a Wii Remote held sideways ---- */
+const HOST_INPUT* host_input(void) {
+    return &input;
+}
+
+static void read_input(void) {
+    uint32_t bits = 0;
+    u32 pad, wp;
+    int coin = 0;
+    static u32 last_pad, last_wp;
+    PAD_ScanPads();
+    WPAD_ScanPads();
+    pad = PAD_ButtonsHeld(0);
+    wp = WPAD_ButtonsHeld(0);
+    if (pad & PAD_BUTTON_UP) bits |= JVS_UP;
+    if (pad & PAD_BUTTON_DOWN) bits |= JVS_DOWN;
+    if (pad & PAD_BUTTON_LEFT) bits |= JVS_LEFT;
+    if (pad & PAD_BUTTON_RIGHT) bits |= JVS_RIGHT;
+    if (pad & PAD_BUTTON_A) bits |= JVS_B1;
+    if (pad & PAD_BUTTON_B) bits |= JVS_B2;
+    if (pad & PAD_BUTTON_X) bits |= JVS_B3;
+    if (pad & PAD_BUTTON_Y) bits |= JVS_B4;
+    if (pad & PAD_TRIGGER_R) bits |= JVS_B5;
+    if (pad & PAD_TRIGGER_L) bits |= JVS_B6;
+    if (pad & PAD_BUTTON_START) bits |= JVS_START;
+    /* the remote sideways, 1 and 2 under the right thumb: its pad turned a quarter */
+    if (wp & WPAD_BUTTON_RIGHT) bits |= JVS_UP;
+    if (wp & WPAD_BUTTON_LEFT) bits |= JVS_DOWN;
+    if (wp & WPAD_BUTTON_UP) bits |= JVS_LEFT;
+    if (wp & WPAD_BUTTON_DOWN) bits |= JVS_RIGHT;
+    if (wp & WPAD_BUTTON_2) bits |= JVS_B1;
+    if (wp & WPAD_BUTTON_1) bits |= JVS_B2;
+    if (wp & WPAD_BUTTON_B) bits |= JVS_B3;
+    if (wp & WPAD_BUTTON_A) bits |= JVS_B4;
+    if (wp & WPAD_BUTTON_PLUS) bits |= JVS_B5;
+    if (wp & WPAD_BUTTON_MINUS) bits |= JVS_B6;
+    /* a coin: Z, or the remote's - and + together are buttons, so HOME... : Z only on the pad, the remote's 1+2 */
+    if ((pad & PAD_TRIGGER_Z) && !(last_pad & PAD_TRIGGER_Z)) coin = 1;
+    if ((wp & WPAD_BUTTON_1) && (wp & WPAD_BUTTON_2) && !((last_wp & WPAD_BUTTON_1) && (last_wp & WPAD_BUTTON_2))) coin = 1;
+    last_pad = pad;
+    last_wp = wp;
+    /* leaving: HOME, or L, R and START on the pad */
+    if ((wp & WPAD_BUTTON_HOME) ||
+        ((pad & (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_BUTTON_START)) == (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_BUTTON_START))) {
+        quit_req = 1;
+    }
+    input.player[0] = bits;
+    input.player[1] = 0;
+    input.coin = coin;
+    input.test = 0;
+    input_opposites(&input);
+}
+
+int main(int argc, char** argv) {
+    char* args[2] = { argc > 0 ? argv[0] : "mvc2", NULL };
+    video_start();
+    printf("Marvel vs. Capcom 2 for the Wii\n\n");
+    PAD_Init();
+    WPAD_Init();
+    WPAD_SetDataFormat(WPAD_CHAN_0, WPAD_FMT_BTNS);
+    if (!fatInitDefault()) {
+        wii_stop("No SD card", "could not mount it", 0);
+    }
+    mkdir(WII_HOME, 0777);
+    freopen(WII_HOME "/mvc2.log", "w", stderr);
+    host_log("Wii: video %dx%d, arena2 %p-%p", rmode->fbWidth, rmode->xfbHeight, SYS_GetArena2Lo(), SYS_GetArena2Hi());
+    if (!naomi_map_ram()) {
+        wii_stop("Memory", "the game's RAM could not be mapped at 0x0C000000", 0);
+    }
+    host_divzero_install();
+    if (!pick_game(1, args)) {
+        printf("%s\n", pick_message());
+        wait_home();
+        return 1;
+    }
+    frame = memalign(32, (size_t)RD_WIDTH * RD_HEIGHT * 4);
+    if (frame == NULL) {
+        wii_stop("Memory", "no room for a frame", RD_WIDTH * RD_HEIGHT * 4);
+    }
+    host_keep_start();
+    rd_begin_frame();
+    printf("starting the game...\n");
+    if (!start_game()) {
+        wii_stop("The game could not start", pick_message()[0] ? pick_message() : "see mvc2.log on the SD card", 0);
+    }
+    while (!quit_req) {
+        read_input();
+        naomi_run_frame();
+    }
+    host_stub_report();
+    host_log("exit after %u frames", presented);
+    fflush(stderr);
+    return 0;
+}

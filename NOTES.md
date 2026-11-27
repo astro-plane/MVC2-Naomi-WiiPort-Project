@@ -128,3 +128,11 @@ routines, 4 fixed buffers); dc.o exports only dc_program and mvc2dc_host.o build
 What the front end (wii/port/main_wii.c) must provide: host_input, host_present, host_save_path, host_out_of_memory,
 host_try_malloc/host_try_calloc, host_keep_block (restart.c has it), sdl_save_later; plus libchdr for chd_*; the
 rest is libc/libgcc. dc.* names (sys_font_thd, LightFragmentBuffer, ...) come from host_defsyms.rsp at link time.
+
+## Front end v0 (wii/port)
+main_wii.c: video (software renderer's ARGB frame -> YCbCr XFB, 640x480, vsync paced), GameCube pad and sideways
+Wii Remote input, the loop. start_wii.c: game picking (Dreamcast only; disc in sd:/mvc2/disc or `dc =` in mvc2.cfg),
+the BAT mapping of game RAM (naomi_map_ram, renamed away in upstream's naomi_board.c at compile time), MEM2 fallback
+allocator, saves in sd:/mvc2, host_dir_list. All compile for PowerPC; the symbols still unresolved are libc, libogc,
+libgcc (the final link is not run here). No audio yet. Untested on the real toolchain or Dolphin.
+Controls: pad A/B/X/Y/R/L = B1-B6, Start, Z = coin, L+R+Start quits; remote sideways 2/1/B/A/+/- = B1-B6, 1+2 coin, HOME quits.
