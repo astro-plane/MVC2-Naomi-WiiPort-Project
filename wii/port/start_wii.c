@@ -185,6 +185,26 @@ const char* game_title(void) {
     return "Marvel vs. Capcom 2 (Dreamcast)";
 }
 
+/* what is in a folder, for the message when the disc is not found */
+static int list_into(char* out, int n, int size, const char* dir) {
+    DIR* d = opendir(dir);
+    struct dirent* e;
+    int count = 0;
+    n += snprintf(out + n, size - n, "\n%s:", dir);
+    if (d == NULL) {
+        return n + snprintf(out + n, size - n, " cannot be opened");
+    }
+    while ((e = readdir(d)) != NULL && count < 8 && n < size - 80) {
+        n += snprintf(out + n, size - n, "\n  %.60s", e->d_name);
+        count++;
+    }
+    if (count == 0) {
+        n += snprintf(out + n, size - n, " empty");
+    }
+    closedir(d);
+    return n;
+}
+
 int pick_game(int argc, char** argv) {
     const char* missing;
     (void)argc, (void)argv;
@@ -199,6 +219,13 @@ int pick_game(int argc, char** argv) {
                  "The Dreamcast disc was not found.\n\nPut an image of your USA disc (.cue with its .bin files, .gdi,\n"
                  ".iso or .chd), or its files, in\n  %s\non the SD card (or set dc = in " WII_HOME "/mvc2.cfg).\n\n%s is missing or the wrong size.",
                  disc, missing);
+        {
+            int n = (int)strlen(told);
+            n = list_into(told, n, sizeof told, "sd:/");
+            n = list_into(told, n, sizeof told, WII_HOME);
+            list_into(told, n, sizeof told, disc);
+        }
+        host_log("%s", told);
         return 0;
     }
     host_log("dreamcast mode, from %s", disc);
