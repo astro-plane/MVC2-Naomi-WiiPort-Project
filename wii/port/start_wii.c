@@ -39,7 +39,7 @@ int naomi_map_ram(void) {
 static void* mem2_alloc(size_t bytes) {
     uintptr_t lo = ((uintptr_t)SYS_GetArena2Lo() + 31) & ~(uintptr_t)31;
     size_t n = (bytes + 31) & ~(size_t)31;
-    if (lo + n > (uintptr_t)SYS_GetArena2Hi()) {
+    if (lo > (uintptr_t)SYS_GetArena2Hi() || n > (uintptr_t)SYS_GetArena2Hi() - lo) {   /* not lo + n: that wraps */
         return NULL;
     }
     SYS_SetArena2Lo((void*)(lo + n));
