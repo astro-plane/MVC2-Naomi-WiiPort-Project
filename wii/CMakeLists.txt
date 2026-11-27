@@ -12,7 +12,7 @@ project(mvc2_wii C)
 option(WII_PIPELINE_ONLY "build dc.o and host.o only, no executable" OFF)
 option(WII_CLANG_CHECK "clang instead of devkitPPC's gcc: leaves out gcc-only flags and the division rewrite" OFF)
 set(MVC2_RAM_BASE 0x0C000000 CACHE STRING "where the game's RAM is mapped (a BAT maps MEM2 there)")
-set(MVC2_RAM_SIZE 0x01000000 CACHE STRING "16 MB: the Dreamcast's")
+set(MVC2_RAM_SIZE 0x02000000 CACHE STRING "32 MB: something in the Dreamcast program reads past 16 MB, so the board's full size")
 
 get_filename_component(GAME ${CMAKE_CURRENT_LIST_DIR}/../upstream ABSOLUTE)
 set(PORT ${GAME}/ports/port)

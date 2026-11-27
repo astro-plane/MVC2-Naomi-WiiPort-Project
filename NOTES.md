@@ -136,3 +136,8 @@ the BAT mapping of game RAM (naomi_map_ram, renamed away in upstream's naomi_boa
 allocator, saves in sd:/mvc2, host_dir_list. All compile for PowerPC; the symbols still unresolved are libc, libogc,
 libgcc (the final link is not run here). No audio yet. Untested on the real toolchain or Dolphin.
 Controls: pad A/B/X/Y/R/L = B1-B6, Start, Z = coin, L+R+Start quits; remote sideways 2/1/B/A/+/- = B1-B6, 1+2 coin, HOME quits.
+
+## First boot in Dolphin (2026-11-26)
+Disc image found on the SD card and the game started; first crash: reads at 0x0D000000, +4, +8 (one past the 16 MB
+window), PC 0x8038d454. Window raised to 32 MB (MVC2_RAM_SIZE 0x02000000); to find what reads there, run
+powerpc-eabi-addr2line -f -e build-wii/mvc2wii.elf 0x8038d454 if it still happens.
