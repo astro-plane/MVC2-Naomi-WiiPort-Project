@@ -110,3 +110,11 @@ C; CMake insists it is below 0x80000000, and am_load.c etc. use bit 31 of an add
 0x80000000, so the plan is to map 32 MB of MEM2 at virtual 0x0C000000 with a spare data BAT. Then no game address
 changes. wii/tests/probe_bat prints the BATs and tries the mapping (DBAT7 first); result pending from Dolphin.
 Also: rd_sys.h can be bypassed without a patch by force-including a header that defines RD_SYS_H first.
+
+### BAT probe result (Dolphin, 2026-11-26)
+HID4 SBE on; DBAT0/1/4/5 and IBAT0/4 used by libogc; DBAT2, 3, 6, 7 free. Mapping DBAT7 (upper 0x0C0007FF|3, lower
+0x10000012) put MEM2's first 32 MB at virtual 0x0C000000: first and last words read back correctly. So the game's
+RAM can stay at its SH-4 address, no game address changes.
+To do: (1) that window is MEM2's first 32 MB, so tell libogc not to hand it out (raise the MEM2 arena low mark,
+SYS_SetArena2Lo, before any malloc); (2) check on real hardware if available; (3) leaves ~32 MB of MEM2 for the
+rest (textures, ROM data), and the Dreamcast build only needs 16 MB of the window (MVC2_RAM_SIZE=0x01000000).
