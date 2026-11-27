@@ -103,3 +103,10 @@ gctypes.h needs HW_RVL or __wii__). Findings:
   Verified in Unicorn. Known limit: a remainder by zero (divw, mullw, subf) gives the dividend, not 0; if
   host_check.c ever logs one, handle that pattern too.
 - Next: patch set and build script for a patched copy of upstream, then the Wii front end.
+
+## Finding: game RAM address vs. Wii memory
+Upstream keeps the game's RAM at a fixed host address (MVC2_RAM_BASE, default 0x0C000000, baked into the game's
+C; CMake insists it is below 0x80000000, and am_load.c etc. use bit 31 of an address as a flag). Wii RAM starts at
+0x80000000, so the plan is to map 32 MB of MEM2 at virtual 0x0C000000 with a spare data BAT. Then no game address
+changes. wii/tests/probe_bat prints the BATs and tries the mapping (DBAT7 first); result pending from Dolphin.
+Also: rd_sys.h can be bypassed without a patch by force-including a header that defines RD_SYS_H first.
