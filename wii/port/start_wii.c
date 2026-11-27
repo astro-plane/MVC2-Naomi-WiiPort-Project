@@ -261,3 +261,15 @@ int start_game(void) {
 int switch_game(void) {
     return 1;                                       /* one game only */
 }
+
+/* a memcpy of an absurd size stops here and says who asked (the linker's --wrap=memcpy) */
+void* __real_memcpy(void* to, const void* from, size_t n);
+void* __wrap_memcpy(void* to, const void* from, size_t n) {
+    if (n >= 0x04000000u) {
+        void* caller = __builtin_return_address(0);
+        printf("\nmemcpy: %lu bytes\n to %p from %p\n called from %p\n", (unsigned long)n, to, from, caller);
+        host_log("memcpy: %lu bytes to %p from %p, called from %p", (unsigned long)n, to, from, caller);
+        wii_stop("Bad memcpy", "see the addresses above", (unsigned long)n);
+    }
+    return __real_memcpy(to, from, n);
+}
