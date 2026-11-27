@@ -59,6 +59,8 @@ Built on an Intel iMac: devkitPro pacman .pkg, `dkp-pacman -S wii-dev` (devkitPP
 /opt/devkitpro/examples/wii/templates/makefile/application into `wii/`. `wii/source/main.c` is the milestone-1 skeleton:
 video + console, frame counter against the system clock, GameCube pad and Wii remote, SD card and `sd:/mvc2` folder listing.
 Verified in Dolphin: 640x480 interlaced, SD found, 59.94 frames/s measured over 301 frames.
+240p mode added (pad Y / remote 2 toggles; TVNtsc240Ds, or TVEurgb60Hz240Ds on a PAL console): verified in Dolphin as
+640x240 progressive, 59.88 frames/s over 1095 frames. Not yet tried on real hardware.
 Build: `cd wii && make`, run: `open -a Dolphin wii.dol`.
 
 ## Game data on this machine (not in git; see .gitignore)
