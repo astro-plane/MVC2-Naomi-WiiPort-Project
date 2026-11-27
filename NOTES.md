@@ -94,3 +94,12 @@ gctypes.h needs HW_RVL or __wii__). Findings:
   reading, and the generated glue (gen_host.py) run on PowerPC objects.
 - A software-rendered first picture is possible before any GX work: rd_end_frame565() fills an RGB565 frame that can be
   converted to the Wii's YCbCr XFB.
+
+## Spike 6: PowerPC system pieces (wii/port)
+- coro_ppc.c: coroutines saving r14-r31, f14-f31, LR, CR (240-byte frame). Checked in Unicorn (big-endian PPC32):
+  three round trips keep integer and double state in the caller and in the coroutine.
+- divzero_as.py: PPC divw/divwu do not trap and are undefined for a zero divisor, so each one is rewritten at
+  assembly time to give 0 (cmpwi cr7 / divw / bne / li). Game has 52 such sites (45 divw, 7 divwu in 24 files).
+  Verified in Unicorn. Known limit: a remainder by zero (divw, mullw, subf) gives the dividend, not 0; if
+  host_check.c ever logs one, handle that pattern too.
+- Next: patch set and build script for a patched copy of upstream, then the Wii front end.
