@@ -67,3 +67,14 @@ Build: `cd wii && make`, run: `open -a Dolphin wii.dol`.
 - Arcade dump: a single 143,242,752-byte .dat with a NAOMI header; upstream wants MAME chip files or a 0x8800000-byte image,
   and its first 4 MB did not match epr-23085a.ic11 / epr-23062a.ic22. Layout still to be worked out (slice hashes pending).
 - Dreamcast USA disc as a Redump-style CUE + 3 BINs: a format upstream reads directly. Possible easier first target.
+
+## Spike result 4 (done): the Dreamcast game compiles for big-endian PowerPC
+`tools/spike_ppc_compile.py`: all 737 Dreamcast-program sources (src/*.c with src/dc/ replacing namesakes, minus strt2.c,
+plus port/game/*_host.c) compile for powerpc-unknown-eabi with clang 18 and upstream's flags (-std=gnu89 -fwrapv
+-fno-strict-aliasing -fsigned-char -fno-short-enums -include port_prefix.h). **-fsigned-char matters: PowerPC's char is
+unsigned by default, the SH-4's is signed.** clang needed two relaxations (incompatible-function-pointer-types and
+return-type errors off); GCC in gnu89 mode only warns. Not linked, not run; real build will use devkitPPC GCC 16.2.
+What the platform must provide (undefined across all objects): 233 symbols - 127 nl* (Sega NAOMI library: math, matrices,
+sprites, display), 26 sy* (Shinobi system), 18 bu* (backup/save), 12 gd* (GD-ROM), ADXT_* (music), pd* (peripherals/VMU),
+libc, a few buffers. Upstream's port/ (naomi/, dc/, snd/, render/) already implements these for other hosts.
+Next: compile upstream's port/ layers for PPC, write port/wii front end, link with devkitPPC.

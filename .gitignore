@@ -17,3 +17,6 @@ build/
 roms/
 disc/
 rom/
+
+.DS_Store
+**/.DS_Store
