@@ -1,0 +1,190 @@
+# Marvel vs. Capcom 2 (Dreamcast version) on the Wii, from the decompilation in ../upstream.
+# Same recipe as upstream/ports/CMakeLists.txt (which has no Wii branch and is not edited), for the Dreamcast
+# program alone. AGPL-3.0, like the rest of the project.
+#
+#   Wii (devkitPro installed):
+#     cmake -S wii -B build-wii -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Wii.cmake && cmake --build build-wii
+#   Pipeline check without devkitPro (clang cross-compiling for PowerPC; builds the two relocatables only):
+#     cmake -S wii -B /tmp/wiibuild -DCMAKE_TOOLCHAIN_FILE=wii/cmake/clang-ppc-check.cmake -DWII_PIPELINE_ONLY=ON
+cmake_minimum_required(VERSION 3.21)
+project(mvc2_wii C)
+
+option(WII_PIPELINE_ONLY "build dc.o and host.o only, no executable" OFF)
+option(WII_CLANG_CHECK "clang instead of devkitPPC's gcc: leaves out gcc-only flags and the division rewrite" OFF)
+set(MVC2_RAM_BASE 0x0C000000 CACHE STRING "where the game's RAM is mapped (a BAT maps MEM2 there)")
+set(MVC2_RAM_SIZE 0x01000000 CACHE STRING "16 MB: the Dreamcast's")
+
+get_filename_component(GAME ${CMAKE_CURRENT_LIST_DIR}/../upstream ABSOLUTE)
+set(PORT ${GAME}/ports/port)
+set(WIIPORT ${CMAKE_CURRENT_LIST_DIR}/port)
+set(POINTERS ${GAME})
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+    message(FATAL_ERROR "the game stores addresses in 32 bits: build for the Wii (32-bit PowerPC)")
+endif()
+
+add_compile_definitions(MVC2_RAM_BASE=${MVC2_RAM_BASE} MVC2_RAM_SIZE=${MVC2_RAM_SIZE} MVC2_WII HW_RVL)
+# PowerPC has fused multiply-add: off, for the same results as the SH-4's; chars signed, enums int-sized, as SHC's
+set(HOST_ABI -fno-short-enums)
+set(COMMON -ffp-contract=off -fsigned-char ${HOST_ABI})
+set(GAME_OPTIONS -std=gnu89 -fwrapv -fno-strict-aliasing -w -O1 -fno-delete-null-pointer-checks
+    -include ${PORT}/include/port_prefix.h -fno-zero-initialized-in-bss ${COMMON})
+if(NOT WII_CLANG_CHECK)
+    list(APPEND GAME_OPTIONS -fno-toplevel-reorder)
+    # each divw/divwu by 0 gives 0 (wii/port/divzero_as.py runs as gcc's assembler)
+    execute_process(COMMAND ${CMAKE_C_COMPILER} -print-prog-name=as OUTPUT_VARIABLE WII_AS OUTPUT_STRIP_TRAILING_WHITESPACE)
+    file(WRITE ${CMAKE_BINARY_DIR}/wii_as/as
+         "#!/bin/sh\nexec \"${Python3_EXECUTABLE}\" \"${WIIPORT}/divzero_as.py\" \"${WII_AS}\" \"$@\"\n")
+    file(CHMOD ${CMAKE_BINARY_DIR}/wii_as/as PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE
+         WORLD_READ WORLD_EXECUTE)
+    add_compile_options(-B${CMAKE_BINARY_DIR}/wii_as/)
+else()
+    add_compile_options(-Wno-incompatible-function-pointer-types -Wno-return-type -Wno-implicit-function-declaration
+                        -Wno-int-conversion)
+endif()
+# the render lists on one thread, as on the 3DS and PSP: rd_sys.h becomes this file's (its guard defined first)
+set(WII_FORCE -include ${WIIPORT}/rd_sys_wii.h)
+set(HOST_OPTS -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -w ${COMMON} ${WII_FORCE})
+
+# Capcom's modules: the Dreamcast's, with src/dc's in place of their namesakes
+file(GLOB ARC_SOURCES ${GAME}/src/*.c)
+list(REMOVE_ITEM ARC_SOURCES ${GAME}/src/shl23_00.c ${GAME}/src/at02_scene.c ${GAME}/src/pl_char.c)
+list(APPEND ARC_SOURCES ${PORT}/game/shl23_00_host.c ${PORT}/game/at02_scene_host.c ${PORT}/game/pl_char_host.c)
+set_source_files_properties(${PORT}/game/shl23_00_host.c ${PORT}/game/at02_scene_host.c ${PORT}/game/pl_char_host.c
+                            PROPERTIES INCLUDE_DIRECTORIES ${GAME}/src)
+set_source_files_properties(${GAME}/src/main.c PROPERTIES COMPILE_DEFINITIONS main=naomi_main)
+file(GLOB DC_ONLY_SOURCES ${GAME}/src/dc/*.c)
+list(REMOVE_ITEM DC_ONLY_SOURCES ${GAME}/src/dc/strt2.c)
+set(DC_SOURCES ${ARC_SOURCES})
+foreach(f ${DC_ONLY_SOURCES})
+    get_filename_component(n ${f} NAME)
+    list(REMOVE_ITEM DC_SOURCES ${GAME}/src/${n})
+endforeach()
+list(APPEND DC_SOURCES ${DC_ONLY_SOURCES})
+
+add_library(mvc2_lib OBJECT ${GAME}/src/lib/libnaomi/nlmath.c ${GAME}/src/lib/libnaomi/nlproj.c ${PORT}/nl/nl_work.c
+            ${PORT}/nl/nl_matha.c)
+target_include_directories(mvc2_lib PRIVATE ${GAME}/src/lib/libnaomi ${GAME}/include ${PORT}/include)
+target_compile_options(mvc2_lib PRIVATE ${GAME_OPTIONS})
+
+set(NAOMI_SOURCES
+    ${PORT}/naomi/naomi_board.c ${PORT}/sys/fmac_int.c ${PORT}/naomi/naomi_rom.c ${PORT}/naomi/naomi_zip.c
+    ${PORT}/naomi/naomi_m1.c ${PORT}/naomi/nl_am.c ${PORT}/nl/nl_xmtr.c ${PORT}/nl/nl_tex.c ${PORT}/nl/nl_lz.c
+    ${PORT}/nl/nl_sprite.c ${PORT}/nl/nl_strip.c ${PORT}/nl/nl_fog.c ${PORT}/nl/nl_sys.c ${PORT}/nl/nl_obj.c
+    ${PORT}/render/rd.c ${PORT}/snd/arm7.c ${PORT}/snd/aica.c ${PORT}/snd/aica_dsp_jit.c ${PORT}/snd/snd_drv.c
+    ${PORT}/snd/snd_nl.c ${PORT}/snd/s3l.c ${PORT}/render/rd_soft.c)
+add_library(mvc2_port OBJECT ${NAOMI_SOURCES})
+target_include_directories(mvc2_port PRIVATE ${PORT}/include ${PORT}/sys ${PORT}/render ${PORT}/nl ${PORT}/snd)
+set_source_files_properties(${PORT}/naomi/nl_am.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/include)
+target_compile_options(mvc2_port PRIVATE ${HOST_OPTS})
+
+add_library(mvc2_dc OBJECT ${PORT}/dc/dc_board.c ${PORT}/dc/dc_gd.c ${PORT}/dc/dc_shinobi.c ${PORT}/dc/dc_adx.c
+            ${PORT}/dc/dc_vmu.c ${PORT}/dc/dc_image.c)
+target_include_directories(mvc2_dc PRIVATE ${PORT}/include ${GAME}/include ${PORT}/snd)
+target_compile_options(mvc2_dc PRIVATE ${HOST_OPTS})
+
+add_library(mvc2_sys OBJECT ${WIIPORT}/coro_ppc.c ${WIIPORT}/divzero_ppc.c)
+target_include_directories(mvc2_sys PRIVATE ${PORT}/include ${PORT}/sys)
+target_compile_options(mvc2_sys PRIVATE -O2 -std=gnu17 -w ${COMMON})
+add_library(mvc2_span_begin OBJECT ${PORT}/game/span_begin.c)
+add_library(mvc2_span_end OBJECT ${PORT}/game/span_end.c)
+
+# the program: as upstream's mvc2_program (fmac.py rewrite, gen_host.py, ld -r, objcopy), for NAME dc
+set(GEN ${CMAKE_BINARY_DIR}/gen)
+set(OUT ${GEN}/dc)
+set(SITES ${PORT}/data/fmac_dc.tsv)
+set(EDITS ${PORT}/data/arg_order.tsv ${PORT}/data/board_reads.tsv)
+file(STRINGS ${SITES} ROWS)
+foreach(e ${EDITS})
+    file(STRINGS ${e} MORE)
+    list(APPEND ROWS ${MORE})
+endforeach()
+list(TRANSFORM ROWS REPLACE "	.*" "")
+set(SOURCES)
+foreach(s ${DC_SOURCES})
+    get_filename_component(stem ${s} NAME_WE)
+    get_filename_component(dir ${s} DIRECTORY)
+    string(REGEX REPLACE "_host$" "" module ${stem})
+    if(module IN_LIST ROWS)
+        set(from ${s})
+        if(NOT module STREQUAL stem)
+            set(from ${GAME}/src/${module}.c)
+        endif()
+        add_custom_command(OUTPUT ${OUT}/fmac/${module}.c
+            COMMAND Python3::Interpreter ${PORT}/tools/fmac.py rewrite ${SITES} ${from} ${OUT}/fmac/${module}.c ${EDITS}
+            DEPENDS ${from} ${SITES} ${EDITS} ${PORT}/tools/fmac.py)
+        if(NOT module STREQUAL stem)
+            add_custom_command(OUTPUT ${OUT}/fmac/${stem}.c
+                COMMAND ${CMAKE_COMMAND} -E copy ${s} ${OUT}/fmac/${stem}.c
+                DEPENDS ${s} ${OUT}/fmac/${module}.c)
+        endif()
+        set_source_files_properties(${OUT}/fmac/${stem}.c PROPERTIES INCLUDE_DIRECTORIES "${dir};${GAME}/src")
+        set(s ${OUT}/fmac/${stem}.c)
+    endif()
+    list(APPEND SOURCES ${s})
+endforeach()
+add_library(dc_game OBJECT ${SOURCES})
+target_include_directories(dc_game PRIVATE ${GAME}/include ${PORT}/include)
+target_compile_options(dc_game PRIVATE ${GAME_OPTIONS})
+target_compile_definitions(dc_game PRIVATE TARGET_DC BUILD_DATE=20000529)
+
+set(HOST_DIRS ${CMAKE_BINARY_DIR}/CMakeFiles/mvc2_port.dir ${CMAKE_BINARY_DIR}/CMakeFiles/mvc2_lib.dir
+              ${CMAKE_BINARY_DIR}/CMakeFiles/mvc2_dc.dir)
+add_custom_command(OUTPUT ${OUT}/host_data.c ${OUT}/host_stubs.c ${OUT}/host_defsyms.rsp ${OUT}/host_rename.txt
+    COMMAND Python3::Interpreter ${PORT}/tools/gen_host.py ${GAME} ${CMAKE_NM} ${OUT}
+            ${CMAKE_BINARY_DIR}/CMakeFiles/dc_game.dir ${HOST_DIRS} --program=dc --prefix=dc
+            --ram-base=${MVC2_RAM_BASE}
+    DEPENDS dc_game mvc2_port mvc2_lib mvc2_dc $<TARGET_OBJECTS:dc_game> $<TARGET_OBJECTS:mvc2_port>
+            $<TARGET_OBJECTS:mvc2_lib> $<TARGET_OBJECTS:mvc2_dc> ${PORT}/tools/gen_host.py ${PORT}/data/stub_values.tsv
+            ${GAME}/symbols.txt ${GAME}/symbols_dc.txt ${GAME}/mvc2.sub ${GAME}/mvc2dc.sub ${GAME}/pointers.tsv
+            ${GAME}/pointers_dc.tsv
+    COMMENT "Finding what the Dreamcast program uses that nothing defines")
+add_library(dc_gen OBJECT ${OUT}/host_data.c ${OUT}/host_stubs.c ${PORT}/game/program.c)
+target_include_directories(dc_gen PRIVATE ${PORT}/include)
+target_compile_options(dc_gen PRIVATE -w ${COMMON})
+target_compile_definitions(dc_gen PRIVATE PROGRAM=dc_program)
+file(GENERATE OUTPUT ${OUT}/objects.rsp
+     CONTENT "$<TARGET_OBJECTS:mvc2_span_begin>\n$<JOIN:$<TARGET_OBJECTS:dc_game>,\n>\n$<JOIN:$<TARGET_OBJECTS:dc_gen>,\n>\n$<TARGET_OBJECTS:mvc2_span_end>\n")
+# ld -r -d: gcc's driver for devkitPPC, ld.lld itself for the clang check
+set(RELOC_LINK ${CMAKE_C_COMPILER} -r -nostdlib)
+set(RELOC_D -Wl,-d)
+if(WII_CLANG_CHECK)
+    set(RELOC_LINK ld.lld -m elf32ppc -r)
+    set(RELOC_D -d)
+endif()
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/dc.o
+    COMMAND ${RELOC_LINK} ${RELOC_D} @${OUT}/objects.rsp -o ${OUT}/all.o
+    COMMAND ${CMAKE_OBJCOPY} --redefine-syms=${OUT}/host_rename.txt -G dc_program ${OUT}/all.o ${CMAKE_BINARY_DIR}/dc.o
+    DEPENDS dc_game dc_gen $<TARGET_OBJECTS:dc_game> $<TARGET_OBJECTS:dc_gen> mvc2_span_begin mvc2_span_end
+            $<TARGET_OBJECTS:mvc2_span_begin> $<TARGET_OBJECTS:mvc2_span_end> ${OUT}/host_rename.txt ${OUT}/objects.rsp
+    COMMENT "Making the Dreamcast program one relocatable")
+
+# the host's layers as one relocatable too (as upstream's mvc2_executable), spans renamed host_span_*
+set(HOST_RSP ${GEN}/mvc2dc_host.rsp)
+file(GENERATE OUTPUT ${HOST_RSP} CONTENT
+     "$<TARGET_OBJECTS:mvc2_span_begin>\n$<JOIN:$<TARGET_OBJECTS:mvc2_port>,\n>\n$<JOIN:$<TARGET_OBJECTS:mvc2_lib>,\n>\n$<JOIN:$<TARGET_OBJECTS:mvc2_dc>,\n>\n$<TARGET_OBJECTS:mvc2_span_end>\n")
+set(RENAME)
+foreach(s data_begin data_end bss_begin bss_end)
+    list(APPEND RENAME --redefine-sym span_${s}=host_span_${s})
+endforeach()
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/mvc2dc_host.o
+    COMMAND ${RELOC_LINK} @${HOST_RSP} -o ${GEN}/mvc2dc_host_all.o
+    COMMAND ${CMAKE_OBJCOPY} ${RENAME} ${GEN}/mvc2dc_host_all.o ${CMAKE_BINARY_DIR}/mvc2dc_host.o
+    DEPENDS mvc2_port mvc2_lib mvc2_dc mvc2_span_begin mvc2_span_end $<TARGET_OBJECTS:mvc2_port>
+            $<TARGET_OBJECTS:mvc2_lib> $<TARGET_OBJECTS:mvc2_dc> ${HOST_RSP}
+    COMMENT "Making the host's layers one relocatable")
+add_custom_target(pipeline ALL DEPENDS ${CMAKE_BINARY_DIR}/dc.o ${CMAKE_BINARY_DIR}/mvc2dc_host.o)
+
+if(NOT WII_PIPELINE_ONLY AND EXISTS ${WIIPORT}/main_wii.c)
+    set_source_files_properties(${CMAKE_BINARY_DIR}/dc.o ${CMAKE_BINARY_DIR}/mvc2dc_host.o
+                                PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+    add_executable(mvc2wii ${CMAKE_BINARY_DIR}/dc.o ${CMAKE_BINARY_DIR}/mvc2dc_host.o $<TARGET_OBJECTS:mvc2_sys>
+                   ${PORT}/sys/restart.c ${WIIPORT}/main_wii.c)
+    target_include_directories(mvc2wii PRIVATE ${PORT}/include ${PORT}/render ${PORT}/snd)
+    target_compile_definitions(mvc2wii PRIVATE MVC2_DC)
+    target_compile_options(mvc2wii PRIVATE ${HOST_OPTS})
+    target_link_options(mvc2wii PRIVATE @${OUT}/host_defsyms.rsp)
+    set_property(TARGET mvc2wii APPEND PROPERTY LINK_DEPENDS ${OUT}/host_defsyms.rsp)
+    target_link_libraries(mvc2wii PRIVATE fat ogc m)
+    ogc_create_dol(mvc2wii)
+endif()

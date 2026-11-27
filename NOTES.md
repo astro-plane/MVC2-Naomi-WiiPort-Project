@@ -118,3 +118,13 @@ RAM can stay at its SH-4 address, no game address changes.
 To do: (1) that window is MEM2's first 32 MB, so tell libogc not to hand it out (raise the MEM2 arena low mark,
 SYS_SetArena2Lo, before any malloc); (2) check on real hardware if available; (3) leaves ~32 MB of MEM2 for the
 rest (textures, ROM data), and the Dreamcast build only needs 16 MB of the window (MVC2_RAM_SIZE=0x01000000).
+
+## Spike 7: the build pipeline on PowerPC (wii/CMakeLists.txt)
+Reproduces upstream's recipe for the Dreamcast program (fmac.py rewrite, compile, gen_host.py, ld -r, objcopy) without
+editing upstream. Checked with clang cross-compiling (wii/cmake/clang-ppc-check.cmake, -DWII_PIPELINE_ONLY=ON):
+all game, port and host sources compile; gen_host.py runs on the PowerPC objects (1486 relocations, 26 stubbed
+routines, 4 fixed buffers); dc.o exports only dc_program and mvc2dc_host.o builds. rd_sys.h needs no patch
+(wii/port/rd_sys_wii.h is force-included and defines its guard). Not yet run: the devkitPPC gcc build, the final link.
+What the front end (wii/port/main_wii.c) must provide: host_input, host_present, host_save_path, host_out_of_memory,
+host_try_malloc/host_try_calloc, host_keep_block (restart.c has it), sdl_save_later; plus libchdr for chd_*; the
+rest is libc/libgcc. dc.* names (sys_font_thd, LightFragmentBuffer, ...) come from host_defsyms.rsp at link time.
