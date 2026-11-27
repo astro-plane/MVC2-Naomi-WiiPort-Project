@@ -53,3 +53,15 @@ through symbols.txt; clang not GCC; the port's host_reloc table (pointers.tsv, 5
 it may exist for reasons beyond data-in-place (not checked).
 Remaining endianness work: textures/pictures (lz_unpack16 streams to the renderer), sound banks -> AICA emulation (port/snd), save data
 (vms.c, ranking.c), stream_tbl/ROM header reads in naomi_board.c (memcpy of LE words: swap there).
+
+## Toolchain and skeleton (done)
+Built on an Intel iMac: devkitPro pacman .pkg, `dkp-pacman -S wii-dev` (devkitPPC 16.2.0). Starter project copied from
+/opt/devkitpro/examples/wii/templates/makefile/application into `wii/`. `wii/source/main.c` is the milestone-1 skeleton:
+video + console, frame counter against the system clock, GameCube pad and Wii remote, SD card and `sd:/mvc2` folder listing.
+Verified in Dolphin: 640x480 interlaced, SD found, 59.94 frames/s measured over 301 frames.
+Build: `cd wii && make`, run: `open -a Dolphin wii.dol`.
+
+## Game data on this machine (not in git; see .gitignore)
+- Arcade dump: a single 143,242,752-byte .dat with a NAOMI header; upstream wants MAME chip files or a 0x8800000-byte image,
+  and its first 4 MB did not match epr-23085a.ic11 / epr-23062a.ic22. Layout still to be worked out (slice hashes pending).
+- Dreamcast USA disc as a Redump-style CUE + 3 BINs: a format upstream reads directly. Possible easier first target.

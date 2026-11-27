@@ -1,0 +1,19 @@
+# build output
+build/
+*.elf
+*.dol
+*.map
+*.o
+
+# game data and ROM dumps: never commit
+*.dat
+*.bin
+*.gdi
+*.chd
+*.cue
+*.iso
+*.cdi
+*.zip
+roms/
+disc/
+rom/
