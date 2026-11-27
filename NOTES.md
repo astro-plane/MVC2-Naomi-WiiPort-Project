@@ -78,3 +78,19 @@ What the platform must provide (undefined across all objects): 233 symbols - 127
 sprites, display), 26 sy* (Shinobi system), 18 bu* (backup/save), 12 gd* (GD-ROM), ADXT_* (music), pd* (peripherals/VMU),
 libc, a few buffers. Upstream's port/ (naomi/, dc/, snd/, render/) already implements these for other hosts.
 Next: compile upstream's port/ layers for PPC, write port/wii front end, link with devkitPPC.
+
+## Spike result 5 (done): upstream's port layers compile for PowerPC against the real Wii headers
+`tools/spike_ppc_port.py` (needs the devkitPro headers copied out: libogc/include and devkitPPC/powerpc-eabi/include, kept
+outside git in ~/mvc2-wii/sdk). 33 files: board (naomi_board/rom/zip/m1, nl_am), Sega library layer (nl_*), software
+renderer (rd.c, rd_soft.c), sound (arm7, aica, aica_dsp_jit, snd_drv, snd_nl, s3l), Dreamcast parts (dc_board, dc_gd,
+dc_shinobi, dc_adx, dc_vmu, dc_image), fmac_int, nlmath, nlproj. All 33 compile for powerpc with clang -DHW_RVL (libogc's
+gctypes.h needs HW_RVL or __wii__). Findings:
+- nlmath.c / nlproj.c need the game's flags (-include port_prefix.h -std=gnu89); rd_soft.c needs rd_sys.h's single-thread
+  branch, which upstream selects with `__3DS__ || __PSP__`. rd_list.h uses the same macros to pick a smaller triangle pool
+  (all render files must agree on it). The Wii needs a way to select these without editing the submodule: build from a
+  patched copy (`wii/patches/*.patch`), as upstream's own build rewrites files with fmac.py.
+- Still to write for the Wii: coroutine switch (port/sys/coro_*.c has arm, i386, psp, win32 only), divide-by-zero handler
+  (SHC gives 0, port/sys/divzero_*.c), the front end (port/wii: video, input, audio, SD/disc reading), libchdr/disc image
+  reading, and the generated glue (gen_host.py) run on PowerPC objects.
+- A software-rendered first picture is possible before any GX work: rd_end_frame565() fills an RGB565 frame that can be
+  converted to the Wii's YCbCr XFB.
