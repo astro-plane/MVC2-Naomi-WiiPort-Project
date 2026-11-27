@@ -141,3 +141,22 @@ Controls: pad A/B/X/Y/R/L = B1-B6, Start, Z = coin, L+R+Start quits; remote side
 Disc image found on the SD card and the game started; first crash: reads at 0x0D000000, +4, +8 (one past the 16 MB
 window), PC 0x8038d454. Window raised to 32 MB (MVC2_RAM_SIZE 0x02000000); to find what reads there, run
 powerpc-eabi-addr2line -f -e build-wii/mvc2wii.elf 0x8038d454 if it still happens.
+
+## Where the first boot stopped: byte order in the host layer (2026-11-26)
+Disc found, game started, then nlsndInit (snd_nl.c:284) did memcpy(aica_ram, d, size) with size read by
+memcpy(&size, d + 0x54, 4): the driver blob is little-endian, the Wii big-endian, so size came out as
+0x80E70000 (real: 0x0000E780). My --wrap=memcpy guard caught it (caller 0x802fe220); the old Dolphin "invalid read"
+dialogs were the same copy running off the end of memory.
+Disabling sound would not avoid it: nlsndInit parses the header before looking at snd_enabled().
+
+This is the byte-order work flagged earlier: the game's own C and data tables are native on PowerPC, but data read
+off the disc by the port layer is little-endian (SH-4 / x86 / ARM). Sites to audit and make endian-aware:
+- memcpy(&v, ptr, 2|4) reads of disc/ROM data: snd/snd_nl.c (9), snd/aica.c, snd/arm7.c, snd/arm7_jit*.c,
+  snd/snd_drv.c, nl/nl_obj.c (6), nl/nl_tex.c (3), render/rd*.c, naomi/naomi_board.c (3).
+- pointer-cast reads of 16/32-bit values from game or disc data, and bit-field/struct overlays on such data.
+- the AICA sound RAM and ARM7 interpreter, which assume host little-endian memory for the sound CPU's RAM.
+- texel/vertex layouts in nl_tex.c and the renderers (RGB565/ARGB4444 words from the disc are LE).
+Suggested approach: one helper header (le16/le32 loads, byte-swapping where the data is consumed), applied site by
+site, checked by running to the next failure in Dolphin. Sound can be stubbed first (skip nlsndInit's parsing when
+sound is off) to reach graphics sooner.
+Also fixed this round: the MEM2 fallback allocator's room check wrapped around (lo + n); RAM window raised to 32 MB.
