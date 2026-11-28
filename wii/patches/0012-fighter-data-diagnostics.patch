@@ -1,0 +1,67 @@
+diff --git a/src/pl_char.c b/src/pl_char.c
+index 0823da6..76e0675 100644
+--- a/src/pl_char.c
++++ b/src/pl_char.c
+@@ -16,6 +16,18 @@
+ #define CG_FIX( w )
+ #define EF_CG_FIX( w )
+ #endif
++#ifdef WII_BE
++extern void host_log( const char *fmt, ... ) ;
++static int cg_ok( PLAYER_WORK *w )
++{
++	if( ( Uint8 * )w->cg_adrs >= w->char_adrs && ( Uint8 * )w->cg_adrs < w->char_adrs + 0x100000 ) return 1 ;
++	host_log( "cg_ok: frame %p outside char_adrs %p (work %p, ofs %x, type %d)", w->cg_adrs, w->char_adrs, w, w->char_ofs, w->load_type ) ;
++	w->cg_ctr = 1 ;
++	return 0 ;
++}
++#else
++#define cg_ok( w ) 1
++#endif
+ #define CG( w )	( *( CHAR_DATA * )&( w )->cg_prm )
+ 
+ /* the special palette lines, after the six colours' eight lines of 16 */
+@@ -113,7 +125,7 @@ Sint8 pl_char_move( PLAYER_WORK *pl_w )
+ 			pl_w->cg_adrs += sizeof( CHAR_DATA ) ;
+ 			if( ( end = pl_w->cg_end_flag & CG_END ) ) pl_w->cg_adrs = ( Sint8 * )( pl_w->char_adrs + ( ( CHAR_DATA * )pl_w->cg_adrs )->loop_ofs ) ;
+ 			CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ; CG_FIX( pl_w ) ;
+-		} while( !pl_w->cg_ctr ) ;
++		} while( !pl_w->cg_ctr && cg_ok( pl_w ) ) ;
+ 		pl_w->frame_box = &pl_w->frame_box_tbl[( ( CHAR_DATA * )pl_w->cg_adrs )->frame_box_no] ;
+ 		if( pl_w->cg_se ) cg_se_req( pl_w ) ;
+ 	}
+@@ -138,7 +150,7 @@ void pl_char_set( PLAYER_WORK *pl_w, Uint8 group, Uint8 no )
+ 			pl_w->cg_adrs += sizeof( CHAR_DATA ) ;
+ 			if( pl_w->cg_end_flag & CG_END ) pl_w->cg_adrs = ( Sint8 * )( pl_w->char_adrs + ( ( CHAR_DATA * )pl_w->cg_adrs )->loop_ofs ) ;
+ 			CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ; CG_FIX( pl_w ) ;
+-		} while( !pl_w->cg_ctr ) ;
++		} while( !pl_w->cg_ctr && cg_ok( pl_w ) ) ;
+ 	}
+ 	pl_w->frame_box = &pl_w->frame_box_tbl[( ( CHAR_DATA * )pl_w->cg_adrs )->frame_box_no] ;
+ 	if( pl_w->cg_se ) cg_se_req( pl_w ) ;
+@@ -164,7 +176,7 @@ void pl_char_set2( PLAYER_WORK *pl_w, Uint8 group, Sint8 no, int frame )
+ 			pl_w->cg_adrs += sizeof( CHAR_DATA ) ;
+ 			if( pl_w->cg_end_flag & CG_END ) pl_w->cg_adrs = ( Sint8 * )( pl_w->char_adrs + ( ( CHAR_DATA * )pl_w->cg_adrs )->loop_ofs ) ;
+ 			CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ; CG_FIX( pl_w ) ;
+-		} while( !pl_w->cg_ctr ) ;
++		} while( !pl_w->cg_ctr && cg_ok( pl_w ) ) ;
+ 	}
+ 	pl_w->frame_box = &pl_w->frame_box_tbl[( ( CHAR_DATA * )pl_w->cg_adrs )->frame_box_no] ;
+ }
+diff --git a/src/tex_load.c b/src/tex_load.c
+index 252bd09..f9bc6a3 100644
+--- a/src/tex_load.c
++++ b/src/tex_load.c
+@@ -161,6 +161,12 @@ void pl_data_load( PLAYER_WORK *pl_w, int no )
+ 	pl_w->cpu_answer_adrs = FILE_PART( chr, 7 ) ;
+ 	pl_w->cpu_adrs[2] = FILE_PART( chr, 6 ) ;
+ 	pl_w->cpu_ex_adrs = FILE_PART( chr, 8 ) ;
++#ifdef WII_BE
++	{ extern void host_log( const char *fmt, ... ) ;
++	  Uint32 *w = ( Uint32 * )chr ;
++	  host_log( "pl_data_load no %d type %d adrs %p lz %p src %p chr %p", no, pl_w->load_type, adrs, CHAR_LZ_ADRS, src, chr ) ;
++	  host_log( " hdr %08x %08x %08x %08x  char_adrs %p ofs %x first %08x %08x", w[0], w[1], w[2], w[3], pl_w->char_adrs, pl_w->char_ofs, ( ( Uint32 * )pl_w->char_adrs )[0x40], ( ( Uint32 * )pl_w->char_adrs )[0x41] ) ; }
++#endif
+ #endif
+ }
+ 
