@@ -1,0 +1,15 @@
+--- a/src/s_play.c	2026-11-28 12:55:12.924410016 -0700
++++ b/src/s_play.c	2026-11-28 13:24:26.837717806 -0700
+@@ -342,6 +342,12 @@
+ 					dn, vs_sys_work.vs_st, vs_sys_work.vs_timer, vs_sys_work.fight_frame, vs_sys_work.game_stop, vs_sys_work.slow_bit,
+ 					vs_sys_work.speed_rate, vs_sys_work.speed_cnt, a->act_st, a->routine_0, a->routine_1, a->cg_ctr, a->spr_no, a->hit_stop,
+ 					( int )a->pos.x, a->pl_sw_now, a->pl_sw_new, ( int )( ( Uint8 * )a->cg_adrs - a->char_adrs ) ) ;
++				{
++					PLAYER_WORK *b = vs_sys_work.team_w[1][0] ;
++					host_log( "  p2 cpu %d act %d r %d/%d cpur %d x %d | cpu0 %d | pause %d menu %d | obj_dm00 %p obj61 %p play_mode %d",
++						b->cpu_flag, b->act_st, b->routine_0, b->routine_1, b->cpu_routine_1, ( int )b->pos.x, a->cpu_flag,
++						pause_work.pause_flag, training_work.menu_on, obj_dm00, obj_dm00 ? obj_dm00->obj[61] : 0, Sys->play_mode ) ;
++				}
+ 			}
+ 		}
+ #endif
