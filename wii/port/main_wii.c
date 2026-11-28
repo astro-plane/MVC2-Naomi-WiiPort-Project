@@ -46,30 +46,47 @@ static void wait_home(void) {
     }
 }
 
-/* the last lines of mvc2.log, on the screen */
-static void show_log_tail(int lines) {
-    static char buf[4096];
-    size_t n;
-    char* p;
-    FILE* f;
-    fflush(stderr);
-    f = fopen(WII_HOME "/mvc2.log", "r");
-    if (f == NULL) {
-        return;
+/* the log: every line goes to sd:/mvc2/mvc2.log and the last few KB stay here, for the error screen */
+static FILE* log_file;
+static char ring[6144];
+static size_t ring_n;
+
+static int log_write(void* cookie, const char* buf, int n) {
+    (void)cookie;
+    if ((size_t)n >= sizeof ring) {
+        buf += n - (int)sizeof ring + 1;
+        n = (int)sizeof ring - 1;
     }
-    fseek(f, 0, SEEK_END);
-    n = (size_t)ftell(f);
-    n = n > sizeof buf - 1 ? sizeof buf - 1 : n;
-    fseek(f, -(long)n, SEEK_END);
-    n = fread(buf, 1, n, f);
-    fclose(f);
-    buf[n] = 0;
-    for (p = buf + n; p > buf && lines > 0; p--) {
-        if (p[-1] == '\n' && p != buf + n && --lines == 0) {
-            break;
+    if (ring_n + (size_t)n >= sizeof ring) {
+        size_t drop = ring_n + (size_t)n - (sizeof ring - 1);
+        memmove(ring, ring + drop, ring_n - drop);
+        ring_n -= drop;
+    }
+    memcpy(ring + ring_n, buf, (size_t)n);
+    ring_n += (size_t)n;
+    ring[ring_n] = 0;
+    if (log_file != NULL) {
+        fwrite(buf, 1, (size_t)n, log_file);
+        fflush(log_file);
+    }
+    return n;
+}
+
+static void log_start(void) {
+    log_file = fopen(WII_HOME "/mvc2.log", "w");
+    stderr = funopen(NULL, NULL, log_write, NULL, NULL);
+    setvbuf(stderr, NULL, _IONBF, 0);
+}
+
+static void show_log_tail(int lines) {
+    const char* p = ring + ring_n;
+    while (p > ring && lines > 0) {
+        p--;
+        if (*p == '\n' && p != ring + ring_n - 1) {
+            lines--;
         }
     }
-    printf("\n--- mvc2.log ---\n%s", p);
+    printf("\n--- mvc2.log ---\n%s", *p == '\n' ? p + 1 : p);
 }
 
 void wii_stop(const char* title, const char* what, unsigned long n) {
@@ -204,7 +221,7 @@ int main(int argc, char** argv) {
         wii_stop("No SD card", "could not mount it", 0);
     }
     mkdir(WII_HOME, 0777);
-    freopen(WII_HOME "/mvc2.log", "w", stderr);
+    log_start();
     host_log("Wii: video %dx%d, arena2 %p-%p", rmode->fbWidth, rmode->xfbHeight, SYS_GetArena2Lo(), SYS_GetArena2Hi());
     if (!naomi_map_ram()) {
         wii_stop("Memory", "the game's RAM could not be mapped at 0x0C000000", 0);
