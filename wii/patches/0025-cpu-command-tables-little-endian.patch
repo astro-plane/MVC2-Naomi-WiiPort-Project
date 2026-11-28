@@ -1,0 +1,41 @@
+--- a/src/em_cmd.c	2026-11-28 12:55:12.857532482 -0700
++++ b/src/em_cmd.c	2026-11-28 13:44:38.466486759 -0700
+@@ -14,6 +14,13 @@
+ /* pairs of tables: a base by the level of play, and a random step */
+ extern Sint8 *em_rnd_tbl[];
+ 
++/* the character's data words are little-endian: read them swapped on a big-endian host */
++#ifdef WII_BE
++#define LE32( v )	( ( Sint32 )__builtin_bswap32( ( Uint32 )( v ) ) )
++#else
++#define LE32( v )	( v )
++#endif
++
+ /* an address in the computer's data, from an offset in it */
+ #define CPU_ADRS( base, ofs )	( ( Uint8 * )( base ) + ( ofs ) )
+ 
+@@ -134,13 +141,13 @@
+ 		list = ( Uint8 * )rec->sel ;
+ 	} else {
+ 		tbl = ( Sint32 * )CPU_ADRS( base, rec->sel ) ;
+-		list = ( Uint8 * )tbl[pl_w->cpu_lv] ;
++		list = ( Uint8 * )LE32( tbl[pl_w->cpu_lv] ) ;
+ 	}
+ 	list += ( int )base ;	/* the list's offset, made an address */
+ 	sel = list[Rnd() & 31] ;
+ 	cmd = ( Sint32 * )CPU_ADRS( base, rec->cmd ) ;
+ 	cw = &pl_w->cpu_norm_sc + kind ;
+-	cw->adrs = CPU_ADRS( base, cmd[sel] ) ;
++	cw->adrs = CPU_ADRS( base, LE32( cmd[sel] ) ) ;
+ 	cw->ofs = 0 ;
+ 	cw->no = sel ;
+ 	cw->cmd_cnt = 0 ;
+@@ -169,7 +176,7 @@
+ 	cmd = ( Sint32 * )CPU_ADRS( base, rec->cmd ) ;
+ 	sel = CPU_ADRS( base, rec->sel ) ;
+ 	no = sel[Rnd() & 31] ;
+-	pl_w->cpu_event_sc.adrs = CPU_ADRS( base, cmd[no] ) ;
++	pl_w->cpu_event_sc.adrs = CPU_ADRS( base, LE32( cmd[no] ) ) ;
+ 	pl_w->cpu_event_sc.ofs = 0 ;
+ 	pl_w->cpu_event_sc.no = no ;
+ 	pl_w->cpu_event_sc.cmd_cnt = 0 ;
