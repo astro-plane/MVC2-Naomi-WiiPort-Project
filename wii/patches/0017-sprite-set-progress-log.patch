@@ -1,0 +1,33 @@
+diff --git a/src/sprite.c b/src/sprite.c
+index 8c55b2d..774d1f8 100644
+--- a/src/sprite.c
++++ b/src/sprite.c
+@@ -340,12 +340,18 @@ int sprite_set_load( PLAYER_WORK *w, int id )
+ 	k = 0 ;
+ 	cnt = spr_set_cnt_tbl[w->load_type] ;
+ 	dst = SPR_BUFF ;
++#ifdef WII_BE
++	{ extern void host_log( const char *fmt, ... ) ; static int nl ; if( nl ++ < 40 ) host_log( "sprite_set_load: id %d type %d cnt %d spr_adrs %p cell_adrs %p", id, w->load_type, cnt, w->spr_adrs, w->cell_adrs ) ; }
++#endif
+ 	cache_inv( dst, 0x20000 ) ;
+ 	for( i = 0 ; i < cnt ; i ++ ){
+ 		if( 0 ) k = used ;
+ 		adrs = w->spr_adrs ;
+ 		p = ( Uint16 * )( adrs + LEW32( ( ( Sint32 * )adrs )[i] ) ) ;
+ 		n = LEW16( *p ) ;
++#ifdef WII_BE
++		if( n > 200 ){ extern void host_log( const char *fmt, ... ) ; static int nb ; if( nb ++ < 12 ) host_log( "sprite %d has %d parts", i, n ) ; }
++#endif
+ 		p ++ ;
+ 		top[i] = k ;
+ 		for( j = 0 ; n > j ; j ++ ){
+@@ -397,6 +403,9 @@ int sprite_set_load( PLAYER_WORK *w, int id )
+ 		nlSpriteLoadTexture( thd_list, pal_list ) ;
+ 		nlSetCommonTextureOffset( 0 ) ;
+ 	}
++#ifdef WII_BE
++	{ extern void host_log( const char *fmt, ... ) ; static int nd ; if( nd ++ < 40 ) host_log( "sprite_set_load: id %d done, %d cells, %d bytes", id, used, total ) ; }
++#endif
+ 	spr_set_tex_cnt[no] = used ;
+ 	spr_set_size[no] = total ;
+ 	return total ;
