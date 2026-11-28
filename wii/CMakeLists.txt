@@ -219,11 +219,17 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/mvc2dc_host.o
     COMMENT "Making the host's layers one relocatable")
 add_custom_target(pipeline ALL DEPENDS ${CMAKE_BINARY_DIR}/dc.o ${CMAKE_BINARY_DIR}/mvc2dc_host.o mvc2_chdr)
 
+execute_process(COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/tools/gen_swap.py ${GAME} ${OUT}/host_swap.c
+                RESULT_VARIABLE swap_ok ERROR_VARIABLE swap_msg)
+if(NOT swap_ok EQUAL 0)
+    message(FATAL_ERROR "gen_swap.py failed: ${swap_msg}")
+endif()
+message(STATUS "program image tables: ${swap_msg}")
 if(NOT WII_PIPELINE_ONLY AND EXISTS ${WIIPORT}/main_wii.c)
     set_source_files_properties(${CMAKE_BINARY_DIR}/dc.o ${CMAKE_BINARY_DIR}/mvc2dc_host.o
                                 PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
     add_executable(mvc2wii ${CMAKE_BINARY_DIR}/dc.o ${CMAKE_BINARY_DIR}/mvc2dc_host.o $<TARGET_OBJECTS:mvc2_sys>
-                   ${PORT}/sys/restart.c ${WIIPORT}/main_wii.c ${WIIPORT}/start_wii.c)
+                   ${PORT}/sys/restart.c ${WIIPORT}/main_wii.c ${WIIPORT}/start_wii.c ${WIIPORT}/swap_wii.c ${OUT}/host_swap.c)
     target_include_directories(mvc2wii PRIVATE ${PORT}/include ${PORT}/render ${PORT}/snd ${WIIPORT})
     target_compile_definitions(mvc2wii PRIVATE MVC2_DC)
     target_compile_options(mvc2wii PRIVATE ${HOST_OPTS})

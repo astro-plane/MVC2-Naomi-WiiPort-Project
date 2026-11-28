@@ -1,0 +1,17 @@
+diff --git a/ports/port/dc/dc_board.c b/ports/port/dc/dc_board.c
+index f6f3551..8e9b5ec 100644
+--- a/ports/port/dc/dc_board.c
++++ b/ports/port/dc/dc_board.c
+@@ -31,6 +31,12 @@ int dc_init(const HOST_PROGRAM* program, const char* disc_path) {
+         return 0;
+     }
+     board_at_stop(gdFsFinish);
++#ifdef WII_BE
++    {
++        extern void wii_swap_program(void);
++        wii_swap_program();
++    }
++#endif
+     board_start(program);
+     return 1;
+ }
