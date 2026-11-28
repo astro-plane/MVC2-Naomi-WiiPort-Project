@@ -46,9 +46,37 @@ static void wait_home(void) {
     }
 }
 
+/* the last lines of mvc2.log, on the screen */
+static void show_log_tail(int lines) {
+    static char buf[4096];
+    size_t n;
+    char* p;
+    FILE* f;
+    fflush(stderr);
+    f = fopen(WII_HOME "/mvc2.log", "r");
+    if (f == NULL) {
+        return;
+    }
+    fseek(f, 0, SEEK_END);
+    n = (size_t)ftell(f);
+    n = n > sizeof buf - 1 ? sizeof buf - 1 : n;
+    fseek(f, -(long)n, SEEK_END);
+    n = fread(buf, 1, n, f);
+    fclose(f);
+    buf[n] = 0;
+    for (p = buf + n; p > buf && lines > 0; p--) {
+        if (p[-1] == '\n' && p != buf + n && --lines == 0) {
+            break;
+        }
+    }
+    printf("\n--- mvc2.log ---\n%s", p);
+}
+
 void wii_stop(const char* title, const char* what, unsigned long n) {
-    printf("\n%s: %s (%lu)\n\nHOME to exit\n", title, what, n);
     host_log("%s: %s (%lu)", title, what, n);
+    printf("\n%s: %s (%lu)\n", title, what, n);
+    show_log_tail(14);
+    printf("\nHOME to exit\n");
     wait_home();
     exit(1);
 }
