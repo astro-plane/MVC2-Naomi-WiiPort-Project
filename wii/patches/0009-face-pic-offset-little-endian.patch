@@ -1,0 +1,16 @@
+diff --git a/src/tex_load.c b/src/tex_load.c
+index 04b1a72..dda2877 100644
+--- a/src/tex_load.c
++++ b/src/tex_load.c
+@@ -618,7 +618,11 @@ void tex_set_st_demo( void )
+ 	obj_dm02 = OBJ_FILE_AT( DM02_OBJ_ADRS ) ;
+ 	for( i = 0 ; i < 6 ; i ++ ){
+ 		pl_w = &pl_work[i] ;
++#ifdef WII_BE
++		{ Uint32 o = ( ( Uint32 * )pl_w->pic_adrs )[2] ; o = ( o >> 24 ) | ( ( o >> 8 ) & 0xff00 ) | ( ( o << 8 ) & 0xff0000 ) | ( o << 24 ) ; pic = ( Uint8 * )pl_w->pic_adrs + o ; }
++#else
+ 		pic = FILE_PART( pl_w->pic_adrs, 2 ) ;
++#endif
+ 		obj_tex_unpack( pl_pic_no[i] + 2, pic, obj_dm02 ) ;
+ 	}
+ 	nlSetCommonTextureOffset( 0x810 ) ;
