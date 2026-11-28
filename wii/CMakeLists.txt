@@ -94,8 +94,9 @@ endif()
 add_library(mvc2_port OBJECT ${NAOMI_SOURCES})
 target_include_directories(mvc2_port PRIVATE ${PORT}/include ${PORT}/sys ${PORT}/render ${PORT}/nl ${PORT}/snd)
 set_source_files_properties(${PORT}/naomi/nl_am.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/include)
-# upstream's naomi_map_ram has no Wii branch (it returns 0): renamed away, start_wii.c has the Wii's
-set_source_files_properties(${PORT}/naomi/naomi_board.c PROPERTIES COMPILE_DEFINITIONS naomi_map_ram=naomi_map_ram_unused)
+# upstream's naomi_map_ram has no Wii branch (it returns 0) and its host_log writes to stderr: both renamed away, the
+# Wii's are in start_wii.c and main_wii.c
+set_source_files_properties(${PORT}/naomi/naomi_board.c PROPERTIES COMPILE_DEFINITIONS "naomi_map_ram=naomi_map_ram_unused;host_log=host_log_unused")
 target_compile_options(mvc2_port PRIVATE ${HOST_OPTS})
 
 add_library(mvc2_dc OBJECT ${PORT}/dc/dc_board.c ${PORT}/dc/dc_gd.c ${PORT}/dc/dc_shinobi.c ${PORT}/dc/dc_adx.c

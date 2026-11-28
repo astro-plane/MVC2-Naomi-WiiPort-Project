@@ -46,36 +46,50 @@ static void wait_home(void) {
     }
 }
 
-/* the log: every line goes to sd:/mvc2/mvc2.log and the last few KB stay here, for the error screen */
+/* the log: host_log is ours (upstream's, in naomi_board.c, is renamed away at compile time): each line goes to
+   sd:/mvc2/mvc2.log and the last few KB stay in memory, for the error screen */
 static FILE* log_file;
 static char ring[6144];
 static size_t ring_n;
 
-static int log_write(void* cookie, const char* buf, int n) {
-    (void)cookie;
-    if ((size_t)n >= sizeof ring) {
-        buf += n - (int)sizeof ring + 1;
-        n = (int)sizeof ring - 1;
+static void ring_add(const char* buf, size_t n) {
+    if (n >= sizeof ring) {
+        buf += n - (sizeof ring - 1);
+        n = sizeof ring - 1;
     }
-    if (ring_n + (size_t)n >= sizeof ring) {
-        size_t drop = ring_n + (size_t)n - (sizeof ring - 1);
+    if (ring_n + n >= sizeof ring) {
+        size_t drop = ring_n + n - (sizeof ring - 1);
         memmove(ring, ring + drop, ring_n - drop);
         ring_n -= drop;
     }
-    memcpy(ring + ring_n, buf, (size_t)n);
-    ring_n += (size_t)n;
+    memcpy(ring + ring_n, buf, n);
+    ring_n += n;
     ring[ring_n] = 0;
+}
+
+void host_log(const char* fmt, ...) {
+    char line[400];
+    int n;
+    va_list ap;
+    va_start(ap, fmt);
+    n = vsnprintf(line, sizeof line - 1, fmt, ap);
+    va_end(ap);
+    if (n < 0) {
+        return;
+    }
+    if (n > (int)sizeof line - 2) {
+        n = (int)sizeof line - 2;
+    }
+    line[n++] = '\n';
+    ring_add(line, (size_t)n);
     if (log_file != NULL) {
-        fwrite(buf, 1, (size_t)n, log_file);
+        fwrite(line, 1, (size_t)n, log_file);
         fflush(log_file);
     }
-    return n;
 }
 
 static void log_start(void) {
     log_file = fopen(WII_HOME "/mvc2.log", "w");
-    stderr = funopen(NULL, NULL, log_write, NULL, NULL);
-    setvbuf(stderr, NULL, _IONBF, 0);
 }
 
 static void show_log_tail(int lines) {
