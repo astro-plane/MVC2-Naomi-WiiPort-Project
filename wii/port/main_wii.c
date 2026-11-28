@@ -256,12 +256,19 @@ int main(int argc, char** argv) {
     if (!start_game()) {
         wii_stop("The game could not start", pick_message()[0] ? pick_message() : "see mvc2.log on the SD card", 0);
     }
-    while (!quit_req) {
-        read_input();
-        naomi_run_frame();
+    {
+        unsigned n = 0;
+        u64 t0 = gettime();
+        while (!quit_req) {
+            read_input();
+            naomi_run_frame();
+            if (++n % 300 == 0) {
+                host_log("heartbeat: game frame %u, presented %u, %u ms", n, presented, (unsigned)ticks_to_millisecs(gettime() - t0));
+            }
+        }
     }
     host_stub_report();
     host_log("exit after %u frames", presented);
-    fflush(stderr);
+    wii_stop("Stopped (quit pressed)", "the log tail is above", presented);
     return 0;
 }
