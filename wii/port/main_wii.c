@@ -207,6 +207,20 @@ static void read_input(void) {
     if (wp & WPAD_BUTTON_A) bits |= JVS_B4;
     if (wp & WPAD_BUTTON_PLUS) bits |= JVS_B5;
     if (wp & WPAD_BUTTON_MINUS) bits |= JVS_B6;
+    /* a Classic Controller, if one is plugged into the remote: like the GC pad */
+    if (wp & WPAD_CLASSIC_BUTTON_UP) bits |= JVS_UP;
+    if (wp & WPAD_CLASSIC_BUTTON_DOWN) bits |= JVS_DOWN;
+    if (wp & WPAD_CLASSIC_BUTTON_LEFT) bits |= JVS_LEFT;
+    if (wp & WPAD_CLASSIC_BUTTON_RIGHT) bits |= JVS_RIGHT;
+    if (wp & WPAD_CLASSIC_BUTTON_A) bits |= JVS_B1;
+    if (wp & WPAD_CLASSIC_BUTTON_B) bits |= JVS_B2;
+    if (wp & WPAD_CLASSIC_BUTTON_X) bits |= JVS_B3;
+    if (wp & WPAD_CLASSIC_BUTTON_Y) bits |= JVS_B4;
+    if (wp & (WPAD_CLASSIC_BUTTON_FULL_R | WPAD_CLASSIC_BUTTON_ZR)) bits |= JVS_B5;
+    if (wp & (WPAD_CLASSIC_BUTTON_FULL_L | WPAD_CLASSIC_BUTTON_ZL)) bits |= JVS_B6;
+    if (wp & WPAD_CLASSIC_BUTTON_PLUS) bits |= JVS_START;
+    if ((wp & WPAD_CLASSIC_BUTTON_MINUS) && !(last_wp & WPAD_CLASSIC_BUTTON_MINUS)) coin = 1;
+    if (wp & WPAD_CLASSIC_BUTTON_HOME) quit_req = 1;
     /* a coin: Z, or the remote's - and + together are buttons, so HOME... : Z only on the pad, the remote's 1+2 */
     if ((pad & PAD_TRIGGER_Z) && !(last_pad & PAD_TRIGGER_Z)) coin = 1;
     if ((wp & WPAD_BUTTON_1) && (wp & WPAD_BUTTON_2) && !((last_wp & WPAD_BUTTON_1) && (last_wp & WPAD_BUTTON_2))) coin = 1;
@@ -230,7 +244,7 @@ int main(int argc, char** argv) {
     printf("Marvel vs. Capcom 2 for the Wii\n\n");
     PAD_Init();
     WPAD_Init();
-    WPAD_SetDataFormat(WPAD_CHAN_0, WPAD_FMT_BTNS);
+    WPAD_SetDataFormat(WPAD_CHAN_0, WPAD_FMT_BTNS_ACC_IR);   /* with the expansion's buttons (Classic Controller) */
     if (!fatInitDefault()) {
         wii_stop("No SD card", "could not mount it", 0);
     }
