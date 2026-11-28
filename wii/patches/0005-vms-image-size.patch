@@ -1,0 +1,44 @@
+diff --git a/src/vms.c b/src/vms.c
+index ef222e5..26c98d2 100644
+--- a/src/vms.c
++++ b/src/vms.c
+@@ -1967,6 +1967,13 @@ void vms_net_data_get( void )
+ }
+ #endif
+ 
++#ifdef WII_BE
++/* the card's image is little-endian: its size field, at 0x48 */
++#define IMG_SIZE( img )	__builtin_bswap32( ( img )->size )
++#else
++#define IMG_SIZE( img )	( ( img )->size )
++#endif
++
+ /****************************************************************/
+ /*			Checks the image the card gave, and copies what		*/
+ /*			it holds into the game's buffer for the file		*/
+@@ -1980,10 +1987,10 @@ int vms_file_unpack( Uint8 type )
+ 
+ 	switch( type ){
+ 	case 0:
+-		if( img->size != 0x6000 ) return -191 ;
++		if( IMG_SIZE( img ) != 0x6000 ) return -191 ;
+ 		break ;
+ 	case 1:
+-		if( img->size != 0x728 ) return -191 ;
++		if( IMG_SIZE( img ) != 0x728 ) return -191 ;
+ 		break ;
+ 	case 2:
+ 		return -191 ;
+@@ -1991,10 +1998,10 @@ int vms_file_unpack( Uint8 type )
+ 	case 3:
+ 		break ;
+ 	case 4:
+-		if( img->size != 0x980 ) return -191 ;
++		if( IMG_SIZE( img ) != 0x980 ) return -191 ;
+ 		break ;
+ 	default:
+-		if( img->size != 0x728 ) return -191 ;
++		if( IMG_SIZE( img ) != 0x728 ) return -191 ;
+ 		break ;
+ 	}
+ 	if( type != 3 ) rc = buAnalyzeBackupFileImage( &head, &vms_buf_a ) ;
