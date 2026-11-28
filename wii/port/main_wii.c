@@ -165,8 +165,17 @@ static void to_xfb(const uint32_t* src, uint32_t* dst, int w, int h, int dst_wor
     }
 }
 
+static void read_input(void);
+
 void host_present(void) {
     presented++;
+    if (presented % 120 == 0) {
+        host_log("present: %u frames", presented);
+    }
+    if (presented == 400 || presented == 1200) {
+        host_stub_report();
+    }
+    read_input();                   /* also while the game waits inside one frame */
     if (rd_discard) {
         rd_begin_frame();
         return;
