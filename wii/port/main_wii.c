@@ -117,7 +117,7 @@ static void show_log_tail(int lines) {
 /* the log's last lines drawn over the picture (the SD log stops being written after the game's first big loads):
    libogc's own console font, 8x16, the top bit the left pixel; "overlay=off" in mvc2.cfg turns it off */
 extern const unsigned char console_font_8x16[] __attribute__((weak));
-static int overlay_on = 1;
+static int overlay_on = 0;      /* ZL+ZR (Classic) or L+R+Z (GC pad) turns it on and off */
 static unsigned loop_count;
 
 static void draw_text(uint32_t* f, int row, const char* t, size_t n) {
@@ -311,6 +311,13 @@ static void read_input(void) {
     if ((wp & WPAD_BUTTON_1) && (wp & WPAD_BUTTON_2) && !((last_wp & WPAD_BUTTON_1) && (last_wp & WPAD_BUTTON_2))) coin = 1;
     last_pad = pad;
     last_wp = wp;
+    {   /* the overlay: a chord, on its press */
+        static int chord_was;
+        int chord = ((wp & (WPAD_CLASSIC_BUTTON_ZL | WPAD_CLASSIC_BUTTON_ZR)) == (WPAD_CLASSIC_BUTTON_ZL | WPAD_CLASSIC_BUTTON_ZR)) ||
+                    ((pad & (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_TRIGGER_Z)) == (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_TRIGGER_Z));
+        if (chord && !chord_was) overlay_on = !overlay_on;
+        chord_was = chord;
+    }
     /* leaving: HOME, or L, R and START on the pad */
     if ((wp & WPAD_BUTTON_HOME) ||
         ((pad & (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_BUTTON_START)) == (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_BUTTON_START))) {
