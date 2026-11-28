@@ -241,7 +241,10 @@ static void unpack_progress(uint32_t done, uint32_t total) {
     }
 }
 
+int dc_image_file(const char* name, uint32_t* lba, uint32_t* bytes);   /* dc_image.c */
+
 int start_game(void) {
+    setenv("MVC2_TRACE_GD", "1", 1);
     const char* unlock = config_get("unlock");
     host_unlock = unlock != NULL && strcmp(unlock, "all") == 0;
     host_freeplay = config_get("freeplay") != NULL && strcmp(config_get("freeplay"), "on") == 0;
@@ -254,8 +257,18 @@ int start_game(void) {
             return 0;
         }
     }
+    {
+        uint32_t lba = 0, bytes = 0;
+        int found = dc_image_file("1ST_READ.BIN", &lba, &bytes);
+        host_log("1ST_READ.BIN in the image: %s, lba %lu, %lu bytes", found ? "found" : "NOT found", (unsigned long)lba,
+                 (unsigned long)bytes);
+    }
     host_keep_program(&dc_program);
-    return dc_init(&dc_program, disc);
+    {
+        int ok = dc_init(&dc_program, disc);
+        host_log("dc_init gave %d", ok);
+        return ok;
+    }
 }
 
 int switch_game(void) {
