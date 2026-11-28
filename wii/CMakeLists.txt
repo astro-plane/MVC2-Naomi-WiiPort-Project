@@ -10,6 +10,7 @@ cmake_minimum_required(VERSION 3.21)
 project(mvc2_wii C)
 
 option(WII_PIPELINE_ONLY "build dc.o and host.o only, no executable" OFF)
+option(WII_SOUND "build the sound chip emulation (little-endian only so far: off until its byte order is done)" OFF)
 option(WII_CLANG_CHECK "clang instead of devkitPPC's gcc: leaves out gcc-only flags and the division rewrite" OFF)
 set(MVC2_RAM_BASE 0x0C000000 CACHE STRING "where the game's RAM is mapped (a BAT maps MEM2 there)")
 set(MVC2_RAM_SIZE 0x02000000 CACHE STRING "32 MB: something in the Dreamcast program reads past 16 MB, so the board's full size")
@@ -82,8 +83,14 @@ set(NAOMI_SOURCES
     ${PORT}/naomi/naomi_board.c ${PORT}/sys/fmac_int.c ${PORT}/naomi/naomi_rom.c ${PORT}/naomi/naomi_zip.c
     ${PORT}/naomi/naomi_m1.c ${PORT}/naomi/nl_am.c ${PORT}/nl/nl_xmtr.c ${PORT}/nl/nl_tex.c ${PORT}/nl/nl_lz.c
     ${PORT}/nl/nl_sprite.c ${PORT}/nl/nl_strip.c ${PORT}/nl/nl_fog.c ${PORT}/nl/nl_sys.c ${PORT}/nl/nl_obj.c
-    ${PORT}/render/rd.c ${PORT}/snd/arm7.c ${PORT}/snd/aica.c ${PORT}/snd/aica_dsp_jit.c ${PORT}/snd/snd_drv.c
-    ${PORT}/snd/snd_nl.c ${PORT}/snd/s3l.c ${PORT}/render/rd_soft.c)
+    ${PORT}/render/rd.c ${PORT}/render/rd_soft.c)
+if(WII_SOUND)
+    list(APPEND NAOMI_SOURCES ${PORT}/snd/arm7.c ${PORT}/snd/aica.c ${PORT}/snd/aica_dsp_jit.c ${PORT}/snd/snd_drv.c
+         ${PORT}/snd/snd_nl.c ${PORT}/snd/s3l.c)
+else()
+    # silent: the game's sound calls are stubbed by gen_host.py, the host's by wii/port/snd_silent.c
+    list(APPEND NAOMI_SOURCES ${WIIPORT}/snd_silent.c)
+endif()
 add_library(mvc2_port OBJECT ${NAOMI_SOURCES})
 target_include_directories(mvc2_port PRIVATE ${PORT}/include ${PORT}/sys ${PORT}/render ${PORT}/nl ${PORT}/snd)
 set_source_files_properties(${PORT}/naomi/nl_am.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/include)

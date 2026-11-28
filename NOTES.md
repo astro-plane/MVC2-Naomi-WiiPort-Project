@@ -102,7 +102,7 @@ gctypes.h needs HW_RVL or __wii__). Findings:
   assembly time to give 0 (cmpwi cr7 / divw / bne / li). Game has 52 such sites (45 divw, 7 divwu in 24 files).
   Verified in Unicorn. Known limit: a remainder by zero (divw, mullw, subf) gives the dividend, not 0; if
   host_check.c ever logs one, handle that pattern too.
-- Next: patch set and build script for a patched copy of upstream, then the Wii front end.
+
 
 ## Finding: game RAM address vs. Wii memory
 Upstream keeps the game's RAM at a fixed host address (MVC2_RAM_BASE, default 0x0C000000, baked into the game's
@@ -160,3 +160,8 @@ Suggested approach: one helper header (le16/le32 loads, byte-swapping where the 
 site, checked by running to the next failure in Dolphin. Sound can be stubbed first (skip nlsndInit's parsing when
 sound is off) to reach graphics sooner.
 Also fixed this round: the MEM2 fallback allocator's room check wrapped around (lo + n); RAM window raised to 32 MB.
+
+## Sound off for now (2026-11-28)
+The AICA/ARM7 emulation is ~8000 lines that assume little-endian sound RAM, so the Wii build leaves it out
+(WII_SOUND=OFF) and links wii/port/snd_silent.c: upstream's snd.h interface and the game's nlsnd* calls, all
+silent no-ops. Sound comes back later with a byte-order pass over snd/*.c (see the audit list above).
