@@ -1,0 +1,79 @@
+diff --git a/include/char_tbl.h b/include/char_tbl.h
+index dfeb9b3..256bf89 100644
+--- a/include/char_tbl.h
++++ b/include/char_tbl.h
+@@ -34,14 +34,30 @@ typedef struct SPR_PRM {
+    game frames, END_OF_DATA on the last one, the sprite, the draw priority, the shadow, the attack's
+    phase, a number for the program, the sound, the SPR_PRM record, two more codes, the hold position
+    and the frame's boxes (frame_box_XX) */
++#ifdef WII_BE
++/* the tables are read as the disc's little-endian data is: each word is stored swapped */
++#define LEWORD( v )	( ( Sint32 )__builtin_bswap32( ( Uint32 )( v ) ) )
++#define CG_FRAME( prm, type, ctr, end, spr, prio, shadow, atck, flag1, se, zoom, unk, flag2, rival, box ) \
++	LEWORD( CG_BYTES( prm, type, ctr, end ) ), LEWORD( spr ), LEWORD( CG_BYTES( prio, shadow, atck, flag1 ) ), LEWORD( CG_BYTES( se, zoom, unk, flag2 ) ), \
++	LEWORD( ( ( rival ) & 0xffff ) | ( Sint32 )( box ) << 16 )
++#else
+ #define CG_FRAME( prm, type, ctr, end, spr, prio, shadow, atck, flag1, se, zoom, unk, flag2, rival, box ) \
+ 	CG_BYTES( prm, type, ctr, end ), ( spr ), CG_BYTES( prio, shadow, atck, flag1 ), CG_BYTES( se, zoom, unk, flag2 ), \
+ 	( ( rival ) & 0xffff ) | ( Sint32 )( box ) << 16
++#endif
+ 
+ /* an effect's frame: the first eight bytes of a player's */
++#ifdef WII_BE
++#define EF_FRAME( prm, type, ctr, end, spr )	LEWORD( CG_BYTES( prm, type, ctr, end ) ), LEWORD( spr )
++#else
+ #define EF_FRAME( prm, type, ctr, end, spr )	CG_BYTES( prm, type, ctr, end ), ( spr )
++#endif
+ 
+ /* after a last frame: the frame the animation goes on from */
++#ifdef WII_BE
++#define CG_NEXT( to )	LEWORD( ( Sint32 )( to ) )
++#else
+ #define CG_NEXT( to )	( Sint32 )( to )
++#endif
+ 
+ #endif
+diff --git a/src/pl_sub.c b/src/pl_sub.c
+index e095ae1..8edc47e 100644
+--- a/src/pl_sub.c
++++ b/src/pl_sub.c
+@@ -1427,6 +1427,10 @@ void pl_frame_jump( register PLAYER_WORK *pl_w )
+ 	}
+ 	pl_w->cg_adrs = p ;
+ 	*( CHAR_DATA * )&pl_w->cg_prm = *( CHAR_DATA * )p ;
++#ifdef WII_BE
++	pl_w->spr_no = ( Sint32 )__builtin_bswap32( ( Uint32 )pl_w->spr_no ) ;
++	pl_w->cg_rival = ( Sint16 )__builtin_bswap16( ( Uint16 )pl_w->cg_rival ) ;
++#endif
+ 	pl_w->cg_ctr ++ ;
+ 	pl_char_move( pl_w ) ;
+ }
+diff --git a/src/pls1f_01b.c b/src/pls1f_01b.c
+index 0d49199..f686f77 100644
+--- a/src/pls1f_01b.c
++++ b/src/pls1f_01b.c
+@@ -5,6 +5,13 @@
+ #include "ef_char.h"
+ #include "o_sub1.h"
+ #include "pl1f_def.h"
++#ifdef WII_BE
++#define EF_LE32( v )	( ( Sint32 )__builtin_bswap32( ( Uint32 )( v ) ) )
++#define EF_SPR_FIX( w )	( EF_CG( w ).data.spr_no = EF_LE32( EF_CG( w ).data.spr_no ) )
++#else
++#define EF_LE32( v )	( v )
++#define EF_SPR_FIX( w )
++#endif
+ 
+ extern Sint8 pls1f_01_dir_tbl[4] ;
+ extern Float pls1f_01_spd_tbl0[200] ;
+@@ -320,8 +327,8 @@ static void pls1f_01_char_move( PLAYER_WORK *ew )
+ 	if( !--ew->cg_ctr ){
+ 		do {
+ 			ew->cg_adrs = ew->cg_adrs + sizeof( EF_CHAR_DATA ) ;
+-			if( ew->cg_end_flag & CG_END ) ew->cg_adrs = ( Sint8 * )( ew->char_adrs + ( ( EF_CHAR_DATA * )ew->cg_adrs )->loop_ofs ) ;
+-			EF_CG( ew ).data = *( EF_CHAR_DATA * )ew->cg_adrs ;
++			if( ew->cg_end_flag & CG_END ) ew->cg_adrs = ( Sint8 * )( ew->char_adrs + EF_LE32( ( ( EF_CHAR_DATA * )ew->cg_adrs )->loop_ofs ) ) ;
++			EF_CG( ew ).data = *( EF_CHAR_DATA * )ew->cg_adrs ; EF_SPR_FIX( ew ) ;
+ 			EF_CG( ew ).prio_l = 0 ;
+ 			EF_CG( ew ).se_l = 0 ;
+ 			EF_CG( ew ).rival_l = 0 ;
