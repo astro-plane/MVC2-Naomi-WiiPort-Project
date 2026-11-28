@@ -1,0 +1,38 @@
+--- a/src/pl_char.c	2026-11-28 12:55:12.914775267 -0700
++++ b/src/pl_char.c	2026-11-28 13:04:07.528943412 -0700
+@@ -43,7 +43,7 @@
+ 	ef_w->char_no.b.grp = group ;
+ 	ef_w->char_no.b.no = no ;
+ 	tbl = ( Uint32 * )( ef_w->char_adrs + ef_w->char_ofs ) ;
+-	tbl = ( Uint32 * )( ef_w->char_adrs + LE32( LE32( tbl[group] ) ) ) ;
++	tbl = ( Uint32 * )( ef_w->char_adrs + LE32( tbl[group] ) ) ;
+ 	ef_w->cg_adrs = ( Sint8 * )( LE32( tbl[no] ) + ef_w->char_adrs ) ;
+ 	EF_CG( ef_w ).data = *( EF_CHAR_DATA * )ef_w->cg_adrs ; EF_CG_FIX( ef_w ) ;
+ 	EF_CG( ef_w ).prio_l = 0 ;
+@@ -72,7 +72,7 @@
+ 	ef_w->char_no.b.grp = group ;
+ 	ef_w->char_no.b.no = no ;
+ 	tbl = ( Uint32 * )( ef_w->char_adrs + ef_w->char_ofs ) ;
+-	tbl = ( Uint32 * )( ef_w->char_adrs + LE32( LE32( tbl[group] ) ) ) ;
++	tbl = ( Uint32 * )( ef_w->char_adrs + LE32( tbl[group] ) ) ;
+ 	ef_w->cg_adrs = ( Sint8 * )( LE32( tbl[no] ) + ef_w->char_adrs ) ;
+ 	ef_w->cg_adrs = ef_w->cg_adrs + frame * sizeof( EF_CHAR_DATA ) ;
+ 	EF_CG( ef_w ).data = *( EF_CHAR_DATA * )ef_w->cg_adrs ; EF_CG_FIX( ef_w ) ;
+@@ -142,7 +142,7 @@
+ 	pl_w->char_no.b.grp = group ;
+ 	pl_w->char_no.b.no = no ;
+ 	tbl = ( Uint32 * )( pl_w->char_adrs + pl_w->char_ofs ) ;
+-	tbl = ( Uint32 * )( pl_w->char_adrs + LE32( LE32( tbl[group] ) ) ) ;
++	tbl = ( Uint32 * )( pl_w->char_adrs + LE32( tbl[group] ) ) ;
+ 	pl_w->cg_adrs = ( Sint8 * )( LE32( tbl[no] ) + pl_w->char_adrs ) ;
+ 	CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ; CG_FIX( pl_w ) ;
+ 	if( !pl_w->cg_ctr ){
+@@ -167,7 +167,7 @@
+ 	pl_w->char_no.b.grp = group ;
+ 	pl_w->char_no.b.no = no ;
+ 	tbl = ( Uint32 * )( pl_w->char_adrs + pl_w->char_ofs ) ;
+-	tbl = ( Uint32 * )( pl_w->char_adrs + LE32( LE32( tbl[group] ) ) ) ;
++	tbl = ( Uint32 * )( pl_w->char_adrs + LE32( tbl[group] ) ) ;
+ 	pl_w->cg_adrs = ( Sint8 * )( LE32( tbl[( Uint8 )no] ) + pl_w->char_adrs ) ;
+ 	pl_w->cg_adrs += frame * sizeof( CHAR_DATA ) ;
+ 	CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ; CG_FIX( pl_w ) ;
