@@ -1,0 +1,43 @@
+diff --git a/src/sel_sub.c b/src/sel_sub.c
+index d093fa4..3cb6e03 100644
+--- a/src/sel_sub.c
++++ b/src/sel_sub.c
+@@ -2,6 +2,11 @@
+    from the texture file, and the requests that send them to the texture memory. */
+ #include "player.h"
+ #include "load.h"
++#ifdef WII_BE
++#define LEW( v )	( ( Sint32 )__builtin_bswap32( ( Uint32 )( v ) ) )
++#else
++#define LEW( v )	( v )
++#endif
+ 
+ #define FACE_TEX	( ( Uint8 * )RAM_ADRS( 0x0cdb0000 ) )	/* two 256 x 256 textures of 16 faces */
+ #define FACE2_TEX	( ( Uint8 * )RAM_ADRS( 0x0cdf0000 ) )	/* each side's big face */
+@@ -189,7 +194,7 @@ void name_pic_set( int side, int no )
+ 
+ 	if( no >= 27 ) n -= 3 ;
+ 	tbl = NAME_PIC_FILE ;
+-	src = ( Sint16 * )( tbl[n] + ( Uint8 * )tbl ) ;
++	src = ( Sint16 * )( LEW( tbl[n] ) + ( Uint8 * )tbl ) ;
+ 	dst = ( Uint16 * )( side * 0x20000 + NAME_TEX ) ;
+ 	lz_unpack16( src, dst ) ;
+ }
+@@ -381,7 +386,7 @@ void face_tex_send_2p( void )
+ /****************************************************************/
+ void pl_pic_send( PLAYER_WORK *pl_w )
+ {
+-	Sint16 *src = ( Sint16 * )( pl_w->pic_adrs[1] + ( Uint8 * )pl_w->pic_adrs ) ;
++	Sint16 *src = ( Sint16 * )( LEW( pl_w->pic_adrs[1] ) + ( Uint8 * )pl_w->pic_adrs ) ;
+ 
+ 	lz_unpack16( src, ( Uint16 * )PIC_ADRS ) ;
+ 	nlSetCommonTextureOffset( 0 ) ;
+@@ -391,7 +396,7 @@ void pl_pic_send( PLAYER_WORK *pl_w )
+ /****************************************************************/
+ void pl_pic_send2( PLAYER_WORK *pl_w )
+ {
+-	Sint16 *src = ( Sint16 * )( pl_w->pic_adrs[2] + ( Uint8 * )pl_w->pic_adrs ) ;
++	Sint16 *src = ( Sint16 * )( LEW( pl_w->pic_adrs[2] ) + ( Uint8 * )pl_w->pic_adrs ) ;
+ 
+ 	lz_unpack16( src, ( Uint16 * )PIC_ADRS ) ;
+ 	nlSetCommonTextureOffset( 0 ) ;
