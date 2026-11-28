@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 
 #include "naomi_host.h"
+#include "rd.h"
 #include "wii_front.h"
 
 /* ---- the game's RAM at its own address: MEM2's first MVC2_RAM_SIZE bytes through a spare data BAT ---- */
@@ -289,6 +290,11 @@ static void seek_test(void) {
 
 int start_game(void) {
     setenv("MVC2_TRACE_GD", "1", 1);
+    {   /* the software renderer's quality words (half, fast, nofog, nosort, lite): "quality=exact" in mvc2.cfg for none */
+        const char* q = config_get("quality");
+        rd_quality(q != NULL ? q : "half fast");
+        host_log("renderer quality: %s", q != NULL ? q : "half fast");
+    }
     const char* unlock = config_get("unlock");
     host_unlock = unlock != NULL && strcmp(unlock, "all") == 0;
     host_freeplay = config_get("freeplay") != NULL && strcmp(config_get("freeplay"), "on") == 0;
