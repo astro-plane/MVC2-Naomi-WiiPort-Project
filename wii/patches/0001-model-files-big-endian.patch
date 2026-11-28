@@ -1,0 +1,62 @@
+diff --git a/src/lib/libnlobj/nlobj.h b/src/lib/libnlobj/nlobj.h
+index 1d7b3d4..35bf05b 100644
+--- a/src/lib/libnlobj/nlobj.h
++++ b/src/lib/libnlobj/nlobj.h
+@@ -13,6 +13,9 @@ typedef struct NLthd {
+ 	Sint32	globl_index;
+ } NLthd;
+ 
++#ifdef WII_BE
++#pragma scalar_storage_order little-endian
++#endif
+ /* one polygon group of a model: this header, then len bytes of vertices */
+ typedef struct NLMESH {
+ 	Uint32	pcw;		/* 00: parameter control word */
+@@ -34,5 +37,8 @@ typedef struct NLOBJ {
+ 	Sint32	unk_4[5];
+ 	NLMESH	mesh;
+ } NLOBJ;
++#ifdef WII_BE
++#pragma scalar_storage_order default
++#endif
+ 
+ #endif
+diff --git a/src/tex_load.c b/src/tex_load.c
+index 04b1a72..f670142 100644
+--- a/src/tex_load.c
++++ b/src/tex_load.c
+@@ -7,6 +7,11 @@
+ 
+ #ifdef HOST_PORT
+ /* a model file's pointers are to where it was built to sit in the board's RAM: a host's RAM is elsewhere */
++#ifdef WII_BE
++static Uint32 sw32( Uint32 v ){ return ( v >> 24 ) | ( ( v >> 8 ) & 0xff00 ) | ( ( v << 8 ) & 0xff0000 ) | ( v << 24 ) ; }
++static Uint16 sw16( Uint16 v ){ return ( Uint16 )( ( v >> 8 ) | ( v << 8 ) ) ; }
++#endif
++
+ static OBJ_FILE *obj_file_host( OBJ_FILE *of ) ;
+ #define OBJ_FILE_AT( a )	obj_file_host( ( OBJ_FILE * )( a ) )
+ #else
+@@ -317,6 +322,22 @@ static OBJ_FILE *obj_file_host( OBJ_FILE *of )
+ 	NLthd *thd ;
+ 	int i ;
+ 
++#ifdef WII_BE
++	/* a file fresh from the disc is little-endian: a real count is small, so a big one is not yet swapped */
++	if( ( Uint32 )of->cnt > 0xffff ){
++		of->obj = ( int ** )HOST_PTR( sw32( ( Uint32 )of->obj ) ) ;
++		of->cnt = sw32( ( Uint32 )of->cnt ) ;
++		of->thd = ( NLthd * )HOST_PTR( sw32( ( Uint32 )of->thd ) ) ;
++		for( i = 0 ; i < of->cnt ; i ++ ) of->obj[i] = ( int * )sw32( ( Uint32 )of->obj[i] ) ;
++		for( thd = of->thd ; thd->width ; thd ++ ){
++			thd->width = sw16( thd->width ) ;
++			thd->height = sw16( thd->height ) ;
++			thd->type = sw32( thd->type ) ;
++			thd->address = ( void * )sw32( ( Uint32 )thd->address ) ;
++			thd->globl_index = sw32( thd->globl_index ) ;
++		}
++	}
++#endif
+ 	of->obj = HOST_PTR( of->obj ) ;
+ 	of->thd = HOST_PTR( of->thd ) ;
+ 	for( i = 0 ; i < of->cnt ; i ++ ) of->obj[i] = HOST_PTR( of->obj[i] ) ;
