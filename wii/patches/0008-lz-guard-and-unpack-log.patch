@@ -1,0 +1,42 @@
+diff --git a/src/pl_char.c b/src/pl_char.c
+index 5864535..1d6e3f6 100644
+--- a/src/pl_char.c
++++ b/src/pl_char.c
+@@ -411,8 +411,20 @@ void lz_unpack16( Sint16 *src, Uint16 *dst )
+ 	int flag ;
+ 	int bit = 0 ;
+ 	Uint32 w, n ;
++#ifdef WII_BE
++	Sint16 *src0 = src ;
++	Uint16 *dst0 = dst ;
++	extern void host_log( const char *fmt, ... ) ;
++#endif
+ 
+ 	for( ;; ){
++#ifdef WII_BE
++		/* a real picture is a few 64 KB at most: anything more is a bad pointer, and stops here */
++		if( dst - dst0 > 0x80000 || src - src0 > 0x80000 ){
++			host_log( "lz_unpack16 ran away: src %p dst %p (now %p %p)", src0, dst0, src, dst ) ;
++			return ;
++		}
++#endif
+ 		if( !bit ){
+ 			flag = ( Sint16 )LZ16( *src ++ ) ;
+ 			bit = 0x8000 ;
+diff --git a/src/tex_load.c b/src/tex_load.c
+index f670142..2f1a863 100644
+--- a/src/tex_load.c
++++ b/src/tex_load.c
+@@ -280,6 +280,12 @@ void obj_tex_unpack( int no, Sint16 *src, OBJ_FILE *of )
+ 
+ 	thd = of->thd ;
+ 	dst = thd[no].address ;
++#ifdef WII_BE
++	{
++		extern void host_log( const char *fmt, ... ) ;
++		host_log( "obj_tex_unpack no %d src %p of %p thd %p dst %p", no, src, of, thd, dst ) ;
++	}
++#endif
+ 	lz_unpack16( src, dst ) ;
+ }
+ 
