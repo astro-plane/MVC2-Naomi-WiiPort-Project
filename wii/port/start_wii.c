@@ -243,6 +243,38 @@ static void unpack_progress(uint32_t done, uint32_t total) {
 
 int dc_image_file(const char* name, uint32_t* lba, uint32_t* bytes);   /* dc_image.c */
 
+/* does a seek far into a big file work on this SD card library? (logged; the disc's track 3 is 1.18 GB) */
+static void seek_test(void) {
+    DIR* d = opendir(disc);
+    struct dirent* e;
+    char path[512];
+    static const long long offs[] = { 0x1000, 0x10000000LL, 0x30000000LL, 0x40000000LL, 0x46000000LL, 0x46800000LL };
+    unsigned i;
+    FILE* f;
+    host_log("seek test: off_t is %d bytes, long %d", (int)sizeof(off_t), (int)sizeof(long));
+    path[0] = 0;
+    while (d != NULL && (e = readdir(d)) != NULL) {
+        if (strstr(e->d_name, "(Track 3).bin") != NULL) {
+            snprintf(path, sizeof path, "%s/%s", disc, e->d_name);
+        }
+    }
+    if (d != NULL) {
+        closedir(d);
+    }
+    f = path[0] ? fopen(path, "rb") : NULL;
+    if (f == NULL) {
+        host_log("seek test: cannot open track 3");
+        return;
+    }
+    for (i = 0; i < sizeof offs / sizeof offs[0]; i++) {
+        unsigned char b[16];
+        int r = fseeko(f, (off_t)offs[i], SEEK_SET);
+        size_t n = r == 0 ? fread(b, 1, sizeof b, f) : 0;
+        host_log("seek test: %lld: seek %d, read %d, tell %lld", offs[i], r, (int)n, (long long)ftello(f));
+    }
+    fclose(f);
+}
+
 int start_game(void) {
     setenv("MVC2_TRACE_GD", "1", 1);
     const char* unlock = config_get("unlock");
@@ -263,6 +295,7 @@ int start_game(void) {
         host_log("1ST_READ.BIN in the image: %s, lba %lu, %lu bytes", found ? "found" : "NOT found", (unsigned long)lba,
                  (unsigned long)bytes);
     }
+    seek_test();
     host_keep_program(&dc_program);
     {
         int ok = dc_init(&dc_program, disc);
