@@ -7,8 +7,8 @@ cmake --build build-wii > /tmp/mvc2build.log 2>&1
 if grep -q "FAILED:" /tmp/mvc2build.log; then grep -m1 -A25 "FAILED:" /tmp/mvc2build.log | cut -c1-300; echo "BUILD FAILED - not running Dolphin"; exit 1; fi
 tail -1 /tmp/mvc2build.log
 [ -f build-wii/mvc2wii.dol ] || exit 1
-/Applications/Dolphin.app/Contents/MacOS/Dolphin -e "$PWD/build-wii/mvc2wii.dol"
 trap "" INT
+/Applications/Dolphin.app/Contents/MacOS/Dolphin -e "$PWD/build-wii/mvc2wii.dol"
 SD="$HOME/Library/Application Support/Dolphin/Wii/sd.raw"
 hdiutil attach "$SD" -mountpoint /tmp/sdv -nobrowse >/dev/null && tail -${1:-30} /tmp/sdv/mvc2/mvc2.log
 hdiutil detach /tmp/sdv >/dev/null
