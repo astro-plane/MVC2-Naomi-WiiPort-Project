@@ -19,6 +19,9 @@
 #include "naomi_input.h"
 #include "rd.h"
 #include "wii_front.h"
+#ifdef WII_GX
+#include "rd_gx.h"
+#endif
 
 static void* xfb[2];
 static GXRModeObj* rmode;
@@ -244,10 +247,14 @@ void host_present(void) {
         rd_begin_frame();
         return;
     }
+#ifdef WII_GX
+    rd_gx_present(xfb[cur]);
+#else
     rd_end_frame(frame, RD_WIDTH);
     draw_overlay(frame);
     to_xfb(frame, xfb[cur], RD_WIDTH, RD_HEIGHT, rmode->fbWidth / 2);
     DCFlushRange(xfb[cur], VIDEO_GetFrameBufferSize(rmode));
+#endif
     VIDEO_SetNextFramebuffer(xfb[cur]);
     VIDEO_Flush();
     cur ^= 1;
@@ -333,6 +340,9 @@ static void read_input(void) {
 int main(int argc, char** argv) {
     char* args[2] = { argc > 0 ? argv[0] : "mvc2", NULL };
     video_start();
+#ifdef WII_GX
+    rd_gx_init(rmode);
+#endif
     printf("Marvel vs. Capcom 2 for the Wii\n\n");
     PAD_Init();
     WPAD_Init();

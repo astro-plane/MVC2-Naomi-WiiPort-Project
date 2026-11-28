@@ -1,0 +1,695 @@
+/*
+ * rd_gx.c  The Wii's GX back end: the triangles rd.c collected this frame (rd_frame's lists), drawn by the GPU
+ * in place of rd_soft.c's software rasteriser. AGPL-3.0, like the rest of the project.
+ *
+ * What it does, by rd_soft.c's rules:
+ *  - the game's triangles are in game pixels with z = 1/w (bigger nearer). A triangle with varying z is sent as
+ *    clip coordinates (x * w, y * w, w) through a perspective projection that maps 1/w linearly to depth, so the
+ *    GPU divides and interpolates the texture coordinates as the PowerVR does. A triangle of one z (every sprite and
+ *    all of the front end) goes through an orthographic projection with its depth worked out here, which keeps
+ *    layers that lie close together in z apart.
+ *  - lists in the PowerVR's order: opaque, punch-through (alpha 128 and up, writes depth), translucent (tested against
+ *    the depth, not written, drawn far to near by each triangle's mean 1/w).
+ *  - textures: ARGB1555/ARGB4444 as RGB5A3, RGB565 as it is, PAL4/PAL8 as CI4/CI8 with the palette loaded as a TLUT
+ *    for each state, so a palette change costs 16 or 256 entries and no texel.
+ * Not done yet: fog, mip maps, the GPU's own model path (rd_gpu_tl stays 0), destination alpha.
+ */
+
+#include <gccore.h>
+#include <malloc.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "rd.h"
+#include "rd_gx.h"
+#include "rd_list.h"
+
+extern void host_log(const char* fmt, ...);
+
+/* ---- the pipe ---- */
+#define FIFO_SIZE (256 * 1024)
+static void* gp_fifo;
+static GXRModeObj* mode;
+static int inited;
+
+/* ---- textures ---- */
+typedef struct TEX {
+    const RD_TEXTURE* key;
+    uint32_t serial;
+    int w, h;
+    int fmt;            /* a GX_TF_ */
+    int pal;            /* 0, 4 or 8: the entries a TLUT loads */
+    void* data;
+    size_t bytes;
+    GXTexObj obj;
+    struct TEX* next;
+} TEX;
+
+#define NBUCKET 512
+#define TEX_BUDGET (12u * 1024 * 1024)
+static TEX* bucket[NBUCKET];
+static size_t tex_bytes;
+static int tex_failed;      /* an allocation failed this frame: the cache is emptied at the next */
+
+static uint16_t to_5a3(int fmt, unsigned p) {
+    switch (fmt) {
+    case RD_ARGB1555:
+        if (p & 0x8000) {
+            return (uint16_t)p;     /* RGB5A3 with its top bit set is RGB555, opaque: the same bits */
+        }
+        return (uint16_t)((p >> 11 & 15) << 8 | (p >> 6 & 15) << 4 | (p >> 1 & 15));
+    case RD_ARGB4444:
+        return (uint16_t)((p >> 13) << 12 | (p & 0x0FFF));
+    default:
+        return (uint16_t)p;
+    }
+}
+
+static uint16_t pal_5a3(uint32_t c) {
+    unsigned a = c >> 24, r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+    if (a >= 0xE0) {
+        return (uint16_t)(0x8000 | (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3));
+    }
+    return (uint16_t)((a >> 5) << 12 | (r >> 4) << 8 | (g >> 4) << 4 | (b >> 4));
+}
+
+static void tex_free(TEX* t) {
+    free(t->data);
+    t->data = NULL;
+    tex_bytes -= t->bytes;
+    t->bytes = 0;
+}
+
+static void tex_flush_all(void) {
+    int i;
+    for (i = 0; i < NBUCKET; i++) {
+        TEX *t = bucket[i], *n;
+        for (; t != NULL; t = n) {
+            n = t->next;
+            tex_free(t);
+            free(t);
+        }
+        bucket[i] = NULL;
+    }
+    tex_bytes = 0;
+}
+
+/* t's texels in GX's tiled layout; 0 when there is no room */
+static int tex_convert(TEX* t, const RD_TEXTURE* src) {
+    int w = src->width, h = src->height, x, y, tx, ty;
+    size_t bytes;
+    uint8_t* out;
+    const uint16_t* s16 = (const uint16_t*)src->texels;
+    const uint8_t* s8 = (const uint8_t*)src->texels;
+
+    if (src->texels == NULL || w < 1 || h < 1 || w > 1024 || h > 1024) {
+        return 0;
+    }
+    t->w = w, t->h = h;
+    if (src->format == RD_PAL4) {
+        int pw = (w + 7) & ~7, ph = (h + 7) & ~7;
+        bytes = (size_t)pw * ph / 2;
+        t->fmt = GX_TF_CI4, t->pal = 4;
+        out = memalign(32, bytes);
+        if (out == NULL) {
+            return 0;
+        }
+        for (ty = 0; ty < ph / 8; ty++) {
+            for (tx = 0; tx < pw / 8; tx++) {
+                uint8_t* d = out + ((size_t)(ty * (pw / 8) + tx)) * 32;
+                for (y = 0; y < 8; y++) {
+                    int sy = ty * 8 + y < h ? ty * 8 + y : h - 1;
+                    for (x = 0; x < 8; x += 2) {
+                        int sx0 = tx * 8 + x < w ? tx * 8 + x : w - 1;
+                        int sx1 = tx * 8 + x + 1 < w ? tx * 8 + x + 1 : w - 1;
+                        d[y * 4 + x / 2] = (uint8_t)((s8[sy * w + sx0] & 15) << 4 | (s8[sy * w + sx1] & 15));
+                    }
+                }
+            }
+        }
+    } else if (src->format == RD_PAL8) {
+        int pw = (w + 7) & ~7, ph = (h + 3) & ~3;
+        bytes = (size_t)pw * ph;
+        t->fmt = GX_TF_CI8, t->pal = 8;
+        out = memalign(32, bytes);
+        if (out == NULL) {
+            return 0;
+        }
+        for (ty = 0; ty < ph / 4; ty++) {
+            for (tx = 0; tx < pw / 8; tx++) {
+                uint8_t* d = out + ((size_t)(ty * (pw / 8) + tx)) * 32;
+                for (y = 0; y < 4; y++) {
+                    int sy = ty * 4 + y < h ? ty * 4 + y : h - 1;
+                    for (x = 0; x < 8; x++) {
+                        int sx = tx * 8 + x < w ? tx * 8 + x : w - 1;
+                        d[y * 8 + x] = s8[sy * w + sx];
+                    }
+                }
+            }
+        }
+    } else {
+        int pw = (w + 3) & ~3, ph = (h + 3) & ~3;
+        bytes = (size_t)pw * ph * 2;
+        t->fmt = src->format == RD_RGB565 ? GX_TF_RGB565 : GX_TF_RGB5A3, t->pal = 0;
+        out = memalign(32, bytes);
+        if (out == NULL) {
+            return 0;
+        }
+        for (ty = 0; ty < ph / 4; ty++) {
+            for (tx = 0; tx < pw / 4; tx++) {
+                uint16_t* d = (uint16_t*)(out + ((size_t)(ty * (pw / 4) + tx)) * 32);
+                for (y = 0; y < 4; y++) {
+                    int sy = ty * 4 + y < h ? ty * 4 + y : h - 1;
+                    for (x = 0; x < 4; x++) {
+                        int sx = tx * 4 + x < w ? tx * 4 + x : w - 1;
+                        d[y * 4 + x] = t->fmt == GX_TF_RGB565 ? s16[sy * w + sx] : to_5a3(src->format, s16[sy * w + sx]);
+                    }
+                }
+            }
+        }
+    }
+    DCFlushRange(out, bytes);
+    t->data = out;
+    t->bytes = bytes;
+    tex_bytes += bytes;
+    if (t->pal) {
+        GX_InitTexObjCI(&t->obj, out, (u16)w, (u16)h, (u8)t->fmt, GX_REPEAT, GX_REPEAT, GX_FALSE, GX_TLUT0);
+    } else {
+        GX_InitTexObj(&t->obj, out, (u16)w, (u16)h, (u8)t->fmt, GX_REPEAT, GX_REPEAT, GX_FALSE);
+    }
+    return 1;
+}
+
+/* src's texture in GX's form, made when it is new or its texels changed; NULL when it can't be had */
+static TEX* tex_get(const RD_TEXTURE* src) {
+    unsigned h = (unsigned)(((uintptr_t)src >> 4) % NBUCKET);
+    TEX* t;
+    for (t = bucket[h]; t != NULL; t = t->next) {
+        if (t->key == src) {
+            break;
+        }
+    }
+    if (t == NULL) {
+        t = calloc(1, sizeof *t);
+        if (t == NULL) {
+            tex_failed = 1;
+            return NULL;
+        }
+        t->key = src;
+        t->next = bucket[h];
+        bucket[h] = t;
+    } else if (t->data != NULL && t->serial == src->serial && t->w == src->width && t->h == src->height) {
+        return t;
+    } else if (t->data != NULL) {
+        tex_free(t);
+    }
+    if (!tex_convert(t, src)) {
+        tex_failed = 1;
+        t->data = NULL;
+        return NULL;
+    }
+    t->serial = src->serial;
+    return t;
+}
+
+/* ---- palettes, as a TLUT a state loads ---- */
+#define TLUT_POOL (128 * 1024)
+static uint16_t* tlut_pool;
+static size_t tlut_used;
+static int last_pal_base = -1, last_pal_n;
+static uint32_t last_pal_serial;
+
+static void load_palette(int base, int n) {
+    GXTlutObj tl;
+    uint16_t* p;
+    size_t bytes = (size_t)n * 2;
+    int i;
+    if (base == last_pal_base && n == last_pal_n && last_pal_serial == rd_palette_serial) {
+        return;
+    }
+    if (tlut_used + bytes > TLUT_POOL) {
+        GX_DrawDone();      /* the GPU has read every TLUT so far */
+        tlut_used = 0;
+    }
+    p = (uint16_t*)((uint8_t*)tlut_pool + tlut_used);
+    tlut_used += bytes;
+    for (i = 0; i < n; i++) {
+        p[i] = pal_5a3(rd_palette[(base + i) & 1023]);
+    }
+    DCFlushRange(p, bytes);
+    GX_InitTlutObj(&tl, p, GX_TL_RGB5A3, (u16)n);
+    GX_LoadTlut(&tl, GX_TLUT0);
+    last_pal_base = base, last_pal_n = n, last_pal_serial = rd_palette_serial;
+}
+
+/* ---- state ---- */
+static const u8 zfunc[8] = { GX_NEVER, GX_GREATER, GX_EQUAL, GX_GEQUAL, GX_LESS, GX_NEQUAL, GX_LEQUAL, GX_ALWAYS };
+/* RD_NEVER, RD_LESS ... RD_ALWAYS on 1/w, bigger nearer, against GX's depth, smaller nearer */
+
+static u8 src_factor(int f) {
+    switch (f) {
+    case RD_ZERO: return GX_BL_ZERO;
+    case RD_ONE: return GX_BL_ONE;
+    case RD_OTHER: return GX_BL_DSTCLR;
+    case RD_INV_OTHER: return GX_BL_INVDSTCLR;
+    case RD_SRC_ALPHA: return GX_BL_SRCALPHA;
+    case RD_INV_SRC_ALPHA: return GX_BL_INVSRCALPHA;
+    case RD_DST_ALPHA: return GX_BL_ONE;        /* no destination alpha in an RGB8 frame buffer: it is 1 */
+    default: return GX_BL_ZERO;
+    }
+}
+
+static u8 dst_factor(int f) {
+    switch (f) {
+    case RD_ZERO: return GX_BL_ZERO;
+    case RD_ONE: return GX_BL_ONE;
+    case RD_OTHER: return GX_BL_SRCCLR;
+    case RD_INV_OTHER: return GX_BL_INVSRCCLR;
+    case RD_SRC_ALPHA: return GX_BL_SRCALPHA;
+    case RD_INV_SRC_ALPHA: return GX_BL_INVSRCALPHA;
+    case RD_DST_ALPHA: return GX_BL_ONE;
+    default: return GX_BL_ZERO;
+    }
+}
+
+static void tev_in(int stage, u8 ca, u8 cb, u8 cc, u8 cd, u8 aa, u8 ab, u8 ac, u8 ad) {
+    GX_SetTevColorIn((u8)stage, ca, cb, cc, cd);
+    GX_SetTevColorOp((u8)stage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GX_SetTevAlphaIn((u8)stage, aa, ab, ac, ad);
+    GX_SetTevAlphaOp((u8)stage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+}
+
+/* the colour is d + (1 - c) a + c b */
+static void set_tev(const RD_STATE* s, int textured) {
+    u8 a_tex = s->tex_alpha ? GX_CA_TEXA : GX_CA_KONST;
+    u8 c_tex = s->tex_alpha ? GX_CC_TEXA : GX_CC_ONE;
+    u8 a_ras = s->use_alpha ? GX_CA_RASA : GX_CA_KONST;
+
+    GX_SetNumChans(s->offset ? 2 : 1);
+    GX_SetNumTexGens(textured ? 1 : 0);
+    if (textured) {
+        GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
+        GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+    } else {
+        GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+    }
+    GX_SetTevKAlphaSel(GX_TEVSTAGE0, GX_TEV_KASEL_1);
+    if (!textured) {
+        tev_in(0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_RASC, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, a_ras);
+    } else {
+        switch (s->shading) {
+        case RD_DECAL:
+            tev_in(0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_TEXC, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, a_tex);
+            break;
+        case RD_MODULATE:
+            tev_in(0, GX_CC_ZERO, GX_CC_TEXC, GX_CC_RASC, GX_CC_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, a_tex);
+            break;
+        case RD_DECAL_ALPHA:
+            tev_in(0, GX_CC_RASC, GX_CC_TEXC, c_tex, GX_CC_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, a_ras);
+            break;
+        default:
+            tev_in(0, GX_CC_ZERO, GX_CC_TEXC, GX_CC_RASC, GX_CC_ZERO, GX_CA_ZERO, a_tex, a_ras, GX_CA_ZERO);
+            break;
+        }
+    }
+    if (s->offset) {
+        GX_SetTevOrder(GX_TEVSTAGE1, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR1A1);
+        tev_in(1, GX_CC_RASC, GX_CC_ZERO, GX_CC_ZERO, GX_CC_CPREV, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_APREV);
+        GX_SetNumTevStages(2);
+    } else {
+        GX_SetNumTevStages(1);
+    }
+}
+
+static u8 wrap_mode(int clamp, int flip) {
+    return clamp ? GX_CLAMP : flip ? GX_MIRROR : GX_REPEAT;
+}
+
+static int cur_list = -1, cur_state = -1, cur_ok;
+
+/* sets the GPU up for state index st of the list; 0 when its texture can't be had, so that its triangles are skipped */
+static int apply_state(const RD_STATE* s, int list, int st) {
+    TEX* t = NULL;
+    if (list == cur_list && st == cur_state) {
+        return cur_ok;
+    }
+    cur_list = list, cur_state = st, cur_ok = 1;
+    if (s->tex != NULL) {
+        t = tex_get(s->tex);
+        if (t == NULL) {
+            return cur_ok = 0;
+        }
+        if (t->pal) {
+            load_palette(s->palette, t->pal == 4 ? 16 : 256);
+        }
+        GX_InitTexObjWrapMode(&t->obj, wrap_mode(s->uv_mode & 2, s->uv_mode & 8), wrap_mode(s->uv_mode & 1, s->uv_mode & 4));
+        GX_InitTexObjFilterMode(&t->obj, s->bilinear ? GX_LINEAR : GX_NEAR, s->bilinear ? GX_LINEAR : GX_NEAR);
+        GX_LoadTexObj(&t->obj, GX_TEXMAP0);
+    }
+    set_tev(s, t != NULL);
+    if (list == RD_OPAQUE) {
+        GX_SetZMode(GX_TRUE, zfunc[s->depth & 7], s->zwrite ? GX_TRUE : GX_FALSE);
+    } else {
+        /* punch-through and translucent: nearer or equal passes (1/w greater or equal), only punch-through writes */
+        GX_SetZMode(GX_TRUE, GX_LEQUAL, list == RD_PUNCH ? GX_TRUE : GX_FALSE);
+    }
+    if (list == RD_TRANS) {
+        GX_SetBlendMode(GX_BM_BLEND, src_factor(s->src), dst_factor(s->dst), GX_LO_CLEAR);
+    } else {
+        GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
+    }
+    if (list == RD_PUNCH) {
+        GX_SetAlphaCompare(GX_GEQUAL, 128, GX_AOP_AND, GX_ALWAYS, 0);
+        GX_SetZCompLoc(GX_FALSE);
+    } else {
+        GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+        GX_SetZCompLoc(GX_TRUE);
+    }
+    return 1;
+}
+
+/* ---- drawing ---- */
+static float zlo, zrange;       /* the frame's 1/w from zlo, to zlo + zrange */
+static int cur_proj = -1;
+static Mtx44 persp, ortho;
+
+static void set_proj(int p) {
+    if (p == cur_proj) {
+        return;
+    }
+    cur_proj = p;
+    GX_LoadProjectionMtx(p ? ortho : persp, p ? GX_ORTHOGRAPHIC : GX_PERSPECTIVE);
+}
+
+static int valid_z(float z) {
+    return z > 1e-12f && z < 1e12f;
+}
+
+/* a triangle the soft renderer would draw: some area, in front of the eye, not culled by its state */
+static int tri_ok(const RD_STATE* s, const RD_TRI* t) {
+    const RD_VTX *a = &t->v[0], *b = &t->v[1], *c = &t->v[2];
+    double area;
+    if (!valid_z(a->z) || !valid_z(b->z) || !valid_z(c->z)) {
+        return 0;
+    }
+    area = ((double)b->x - a->x) * ((double)c->y - a->y) - ((double)b->y - a->y) * ((double)c->x - a->x);
+    if (area == 0.0 || !(area == area) || (s->cull != 0 && fabs(area) < RD_CULL_VAL) || (s->cull == 2 && area < 0) ||
+        (s->cull == 3 && area > 0)) {
+        return 0;
+    }
+    return 1;
+}
+
+static int tri_flat(const RD_TRI* t) {
+    return t->v[0].z == t->v[1].z && t->v[1].z == t->v[2].z;
+}
+
+static inline void send(const RD_VTX* v, int flat_z, const RD_VTX* col, int ortho_mode) {
+    float nx = (v->x - 320.0f) * (1.0f / 320.0f), ny = (240.0f - v->y) * (1.0f / 240.0f);
+    uint32_t b = col->base, o = col->offset;
+    if (ortho_mode) {
+        GX_Position3f32(nx, ny, zlo - v->z);
+    } else {
+        float w = 1.0f / v->z;
+        GX_Position3f32(nx * w, ny * w, -w);
+    }
+    (void)flat_z;
+    GX_Color4u8((u8)(b >> 16), (u8)(b >> 8), (u8)b, (u8)(b >> 24));
+    GX_Color4u8((u8)(o >> 16), (u8)(o >> 8), (u8)o, (u8)(o >> 24));
+    GX_TexCoord2f32(v->u, v->v);
+}
+
+/* the triangles tri[idx[i0..i1)] (all of one state), in order, a run at a time of those that go the same way */
+static void draw_run(const RD_STATE* s, const RD_TRI* tris, const int* idx, int i0, int i1) {
+    int i = i0;
+    while (i < i1) {
+        int j = i, n = 0, mode;
+        const RD_TRI* t = &tris[idx ? idx[i] : i];
+        if (!tri_ok(s, t)) {
+            i++;
+            continue;
+        }
+        mode = tri_flat(t);
+        /* the run of triangles after it that are drawn and go the same way */
+        while (j < i1 && n < 20000) {
+            const RD_TRI* u = &tris[idx ? idx[j] : j];
+            if (tri_ok(s, u)) {
+                if (tri_flat(u) != mode) {
+                    break;
+                }
+                n++;
+            }
+            j++;
+        }
+        set_proj(mode);
+        GX_Begin(GX_TRIANGLES, GX_VTXFMT0, (u16)(3 * n));
+        for (; i < j; i++) {
+            const RD_TRI* u = &tris[idx ? idx[i] : i];
+            const RD_VTX* col0 = s->flat ? &u->v[2] : NULL;
+            if (!tri_ok(s, u)) {
+                continue;
+            }
+            send(&u->v[0], mode, col0 ? col0 : &u->v[0], mode);
+            send(&u->v[1], mode, col0 ? col0 : &u->v[1], mode);
+            send(&u->v[2], mode, col0 ? col0 : &u->v[2], mode);
+        }
+        GX_End();
+    }
+}
+
+typedef struct {
+    float key;
+    int idx;
+} SORT_KEY;
+
+static SORT_KEY* sortbuf;
+
+static int by_key(const void* a, const void* b) {
+    const SORT_KEY *x = a, *y = b;
+    return x->key < y->key ? -1 : x->key > y->key ? 1 : x->idx - y->idx;
+}
+
+/* a list in the order it was sent: a run at a time of triangles in one state */
+static void draw_list_plain(int list) {
+    const RD_TRI* tris = rd_frame->tris[list];
+    int n = rd_frame->ntris[list], i = 0;
+    while (i < n) {
+        int j = i + 1, st = tris[i].state;
+        while (j < n && tris[j].state == st) {
+            j++;
+        }
+        if (st < rd_frame->nstates && apply_state(&rd_frame->states[st], list, st)) {
+            draw_run(&rd_frame->states[st], tris, NULL, i, j);
+        }
+        i = j;
+    }
+}
+
+/* the translucent list, far to near by each triangle's mean 1/w, those at one depth in the order sent */
+static void draw_list_sorted(int list) {
+    const RD_TRI* tris = rd_frame->tris[list];
+    int n = rd_frame->ntris[list], i;
+    int* order;
+    if (n == 0) {
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        const RD_TRI* t = &tris[i];
+        sortbuf[i].key = (t->v[0].z + t->v[1].z + t->v[2].z) * (1.0f / 3.0f);
+        sortbuf[i].idx = i;
+    }
+    qsort(sortbuf, (size_t)n, sizeof *sortbuf, by_key);
+    order = (int*)malloc((size_t)n * sizeof *order);
+    if (order == NULL) {
+        draw_list_plain(list);
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        order[i] = sortbuf[i].idx;
+    }
+    i = 0;
+    while (i < n) {
+        int j = i + 1, st = tris[order[i]].state;
+        while (j < n && tris[order[j]].state == st) {
+            j++;
+        }
+        if (st < rd_frame->nstates && apply_state(&rd_frame->states[st], list, st)) {
+            draw_run(&rd_frame->states[st], tris, order, i, j);
+        }
+        i = j;
+    }
+    free(order);
+}
+
+/* the background plane: three corners (top left, top right, bottom left), the fourth by their plane */
+static void draw_background(void) {
+    const RD_VTX* b = rd_frame->background;
+    uint32_t c[4];
+    float x[4], y[4];
+    int i, k;
+    x[0] = b[0].x, y[0] = b[0].y, c[0] = b[0].base;
+    x[1] = b[1].x, y[1] = b[1].y, c[1] = b[1].base;
+    x[2] = b[2].x, y[2] = b[2].y, c[2] = b[2].base;
+    x[3] = b[1].x + b[2].x - b[0].x;
+    y[3] = b[1].y + b[2].y - b[0].y;
+    {
+        /* the fourth corner's colour: the plane's, each channel, clamped */
+        for (k = 0; k < 4; k++) {
+            int sh = 24 - 8 * k;
+            int v = (int)(c[1] >> sh & 255) + (int)(c[2] >> sh & 255) - (int)(c[0] >> sh & 255);
+            v = v < 0 ? 0 : v > 255 ? 255 : v;
+            c[3] = (c[3] & ~(0xFFu << sh)) | (uint32_t)v << sh;
+        }
+    }
+    GX_SetNumChans(1);
+    GX_SetNumTexGens(0);
+    GX_SetNumTevStages(1);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+    tev_in(0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_RASC, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_RASA);
+    GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+    GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
+    GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+    set_proj(1);
+    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+    {
+        static const int order[4] = { 0, 1, 3, 2 };
+        for (i = 0; i < 4; i++) {
+            int q = order[i];
+            uint32_t cc = c[q];
+            GX_Position3f32((x[q] - 320.0f) * (1.0f / 320.0f), (240.0f - y[q]) * (1.0f / 240.0f), 0.0f);
+            GX_Color4u8((u8)(cc >> 16), (u8)(cc >> 8), (u8)cc, 255);
+            GX_Color4u8(0, 0, 0, 0);
+            GX_TexCoord2f32(0.0f, 0.0f);
+        }
+    }
+    GX_End();
+    cur_list = -1;
+}
+
+void rd_gx_init(GXRModeObj* rm) {
+    static const u8 sharp[7] = { 0, 0, 21, 22, 21, 0, 0 };
+    u8 vf[7];
+    Mtx pm;
+    f32 yscale;
+    u32 xfbh;
+
+    if (inited) {
+        return;
+    }
+    mode = rm;
+    gp_fifo = memalign(32, FIFO_SIZE);
+    memset(gp_fifo, 0, FIFO_SIZE);
+    GX_Init(gp_fifo, FIFO_SIZE);
+    GX_SetCopyClear((GXColor){ 0, 0, 0, 255 }, 0x00FFFFFF);
+    GX_SetViewport(0, 0, rm->fbWidth, rm->efbHeight, 0, 1);
+    yscale = GX_GetYScaleFactor(rm->efbHeight, rm->xfbHeight);
+    xfbh = GX_SetDispCopyYScale(yscale);
+    GX_SetScissor(0, 0, rm->fbWidth, rm->efbHeight);
+    GX_SetDispCopySrc(0, 0, rm->fbWidth, rm->efbHeight);
+    GX_SetDispCopyDst(rm->fbWidth, (u16)xfbh);
+    memcpy(vf, sharp, 7);
+    GX_SetCopyFilter(GX_FALSE, rm->sample_pattern, GX_FALSE, vf);
+    GX_SetFieldMode(rm->field_rendering, rm->viHeight == 2 * rm->xfbHeight ? GX_ENABLE : GX_DISABLE);
+    GX_SetPixelFmt(GX_PF_RGB8_Z24, GX_ZC_LINEAR);
+    GX_SetCullMode(GX_CULL_NONE);
+    GX_SetDispCopyGamma(GX_GM_1_0);
+    GX_SetColorUpdate(GX_TRUE);
+    GX_SetAlphaUpdate(GX_FALSE);
+
+    GX_ClearVtxDesc();
+    GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_CLR1, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR1, GX_CLR_RGBA, GX_RGBA8, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+    /* vertex colours straight through, on both channels */
+    GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_VTX, GX_SRC_VTX, 0, GX_DF_NONE, GX_AF_NONE);
+    GX_SetChanCtrl(GX_COLOR1A1, GX_DISABLE, GX_SRC_VTX, GX_SRC_VTX, 0, GX_DF_NONE, GX_AF_NONE);
+    guMtxIdentity(pm);
+    GX_LoadPosMtxImm(pm, GX_PNMTX0);
+    GX_SetCurrentMtx(GX_PNMTX0);
+
+    tlut_pool = memalign(32, TLUT_POOL);
+    sortbuf = (SORT_KEY*)malloc(sizeof(SORT_KEY) * RD_MAX_TRIS);
+    inited = 1;
+    host_log("rd_gx: GX ready, %dx%d (efb %d), fifo %d KB", rm->fbWidth, rm->xfbHeight, rm->efbHeight, FIFO_SIZE / 1024);
+}
+
+void rd_gx_present(void* xfb) {
+    int l, i;
+    float lo = 1e30f, hi = 0.0f, range;
+    unsigned tris = 0;
+
+    if (!inited || tlut_pool == NULL || sortbuf == NULL) {
+        return;
+    }
+    if (tex_failed || tex_bytes > TEX_BUDGET) {
+        tex_flush_all();
+        tex_failed = 0;
+    }
+    /* the frame's 1/w, so that depth can be spread over it */
+    for (l = 0; l < RD_LISTS; l++) {
+        const RD_TRI* t = rd_frame->tris[l];
+        int n = rd_frame->ntris[l];
+        for (i = 0; i < n; i++) {
+            int k;
+            for (k = 0; k < 3; k++) {
+                float z = t[i].v[k].z;
+                if (valid_z(z)) {
+                    lo = z < lo ? z : lo;
+                    hi = z > hi ? z : hi;
+                }
+            }
+        }
+        tris += (unsigned)n;
+    }
+    if (lo > hi) {
+        lo = 0.5f, hi = 1.0f;
+    }
+    range = hi - lo;
+    if (range < lo * 1e-4f + 1e-9f) {
+        range = lo * 1e-4f + 1e-9f;
+    }
+    /* a margin so that the nearest and farthest are inside the depth range, not on its edges */
+    zlo = lo - range * 0.002f;
+    zrange = range * 1.004f;
+    memset(persp, 0, sizeof persp);
+    memset(ortho, 0, sizeof ortho);
+    persp[0][0] = 1.0f;
+    persp[1][1] = 1.0f;
+    persp[2][2] = -zlo / zrange;
+    persp[2][3] = -1.0f / zrange;
+    persp[3][2] = -1.0f;
+    ortho[0][0] = 1.0f;
+    ortho[1][1] = 1.0f;
+    ortho[2][2] = 1.0f / zrange;
+    ortho[3][3] = 1.0f;
+    cur_proj = -1;
+    cur_list = cur_state = -1;
+    last_pal_base = -1;
+
+    GX_InvVtxCache();
+    GX_InvalidateTexAll();
+    GX_SetCullMode(GX_CULL_NONE);
+    GX_SetColorUpdate(GX_TRUE);
+    GX_SetAlphaUpdate(GX_FALSE);
+    draw_background();
+    draw_list_plain(RD_OPAQUE);
+    draw_list_plain(RD_PUNCH);
+    draw_list_sorted(RD_TRANS);
+
+    /* the copy clears the colour and depth: both must be writable */
+    GX_SetZMode(GX_TRUE, GX_ALWAYS, GX_TRUE);
+    GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
+    GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+    GX_SetColorUpdate(GX_TRUE);
+    GX_CopyDisp(xfb, GX_TRUE);
+    GX_DrawDone();
+    tlut_used = 0;
+    (void)tris;
+}
