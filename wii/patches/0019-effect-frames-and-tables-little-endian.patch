@@ -8,7 +8,7 @@ index dfeb9b3..256bf89 100644
     and the frame's boxes (frame_box_XX) */
 +#ifdef WII_BE
 +/* the tables are read as the disc's little-endian data is: each word is stored swapped */
-+#define LEWORD( v )	( ( Sint32 )__builtin_bswap32( ( Uint32 )( v ) ) )
++#define LEWORD( v )	( ( Sint32 )( ( ( ( Uint32 )( v ) & 0xff ) << 24 ) | ( ( ( Uint32 )( v ) & 0xff00 ) << 8 ) | ( ( ( Uint32 )( v ) >> 8 ) & 0xff00 ) | ( ( Uint32 )( v ) >> 24 ) ) )
 +#define CG_FRAME( prm, type, ctr, end, spr, prio, shadow, atck, flag1, se, zoom, unk, flag2, rival, box ) \
 +	LEWORD( CG_BYTES( prm, type, ctr, end ) ), LEWORD( spr ), LEWORD( CG_BYTES( prio, shadow, atck, flag1 ) ), LEWORD( CG_BYTES( se, zoom, unk, flag2 ) ), \
 +	LEWORD( ( ( rival ) & 0xffff ) | ( Sint32 )( box ) << 16 )
