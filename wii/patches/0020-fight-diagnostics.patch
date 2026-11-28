@@ -1,0 +1,22 @@
+--- a/src/s_play.c	2026-11-28 12:23:03.235974621 -0700
++++ b/src/s_play.c	2026-11-28 12:54:59.399048038 -0700
+@@ -332,6 +332,19 @@
+ 		side_flag_clr() ;
+ 		vs_sys_w->slow_step = ( vs_sys_w->slow_step + 1 ) & 15 ;
+ 		all_work_move() ;
++#ifdef WII_BE
++		{
++			extern void host_log( const char *fmt, ... ) ;
++			static int dn ;
++			if( !( dn ++ % 60 ) ){
++				PLAYER_WORK *a = vs_sys_work.team_w[0][0] ;
++				host_log( "play %d: st %d timer %d frame %d stop %d slow %x rate %d/%d | p1 act %d r %d/%d ctr %d spr %d hs %d x %d sw %x/%x cg+%d",
++					dn, vs_sys_work.vs_st, vs_sys_work.vs_timer, vs_sys_work.fight_frame, vs_sys_work.game_stop, vs_sys_work.slow_bit,
++					vs_sys_work.speed_rate, vs_sys_work.speed_cnt, a->act_st, a->routine_0, a->routine_1, a->cg_ctr, a->spr_no, a->hit_stop,
++					( int )a->pos.x, a->pl_sw_now, a->pl_sw_new, ( int )( ( Uint8 * )a->cg_adrs - a->char_adrs ) ) ;
++			}
++		}
++#endif
+ 		hit_ck0() ;
+ 		vs_sys_move() ;
+ 		flash_move() ;
