@@ -179,12 +179,18 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
     }
     t->w = w, t->h = h, t->levels = levels;
     {
-        static int nlog;
-        /* an odd size, a mip chain, or a corner-only square is where a conversion could go wrong: log the first of each */
-        if (nlog < 300) {
-            nlog++;
-            host_log("rd_gx: tex %p %dx%d fmt %d levels %d/%d corner %d serial %u", (const void*)src, w, h, src->format, levels, src->levels, src->corner,
-                     (unsigned)src->serial);
+        /* the first texture of each size, format and mip count; a later one of the same kind is only counted */
+        static unsigned seen[200], count[200], nseen, nall;
+        unsigned key = (unsigned)w << 16 | (unsigned)h << 4 | (unsigned)src->format | (unsigned)levels << 28, q;
+        nall++;
+        for (q = 0; q < nseen && seen[q] != key; q++) {
+        }
+        if (q == nseen && nseen < 200) {
+            seen[nseen] = key, count[nseen++] = 0;
+            host_log("rd_gx: new kind %dx%d fmt %d levels %d corner %d (texture #%u)", w, h, src->format, levels, src->corner, nall);
+        }
+        if (q < nseen && ++count[q] % 2000 == 0) {
+            host_log("rd_gx: kind %dx%d fmt %d made %u times", w, h, src->format, count[q]);
         }
     }
     t->pal = src->format == RD_PAL4 ? 4 : src->format == RD_PAL8 ? 8 : 0;
