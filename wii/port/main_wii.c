@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <wiiuse/wpad.h>
+#include <tuxedo/ppc/exception.h>
 
 #include "naomi_host.h"
 #include "naomi_input.h"
@@ -337,6 +338,31 @@ static void read_input(void) {
     input_opposites(&input);
 }
 
+/* a crash: its place and the callers above it go to the log, before the system's own screen */
+static int stack_ok(u32 a) {
+    return (a & 3) == 0 && ((a >= 0x80000000u && a < 0x81800000u) || (a >= 0x90000000u && a < 0x94000000u));
+}
+
+static void crash_log(unsigned exid, PPCContext* c) {
+    u32 dar, dsisr, sp = c->gpr[1];
+    int k;
+    __asm__ volatile("mfspr %0, 19" : "=r"(dar));
+    __asm__ volatile("mfspr %0, 18" : "=r"(dsisr));
+    host_log("CRASH exception %u: pc %08x lr %08x ctr %08x msr %08x dar %08x dsisr %08x", exid, (unsigned)c->pc, (unsigned)c->lr,
+             (unsigned)c->ctr, (unsigned)c->msr, (unsigned)dar, (unsigned)dsisr);
+    host_log("  r0 %08x r1 %08x r3 %08x r4 %08x r5 %08x r6 %08x r7 %08x r8 %08x", (unsigned)c->gpr[0], (unsigned)c->gpr[1], (unsigned)c->gpr[3],
+             (unsigned)c->gpr[4], (unsigned)c->gpr[5], (unsigned)c->gpr[6], (unsigned)c->gpr[7], (unsigned)c->gpr[8]);
+    host_log("  r28 %08x r29 %08x r30 %08x r31 %08x", (unsigned)c->gpr[28], (unsigned)c->gpr[29], (unsigned)c->gpr[30], (unsigned)c->gpr[31]);
+    for (k = 0; k < 14 && stack_ok(sp); k++) {
+        u32 next = *(volatile u32*)sp;
+        if (!stack_ok(next) || next <= sp) {
+            break;
+        }
+        host_log("  caller %08x (frame %08x)", (unsigned)*(volatile u32*)(next + 4), (unsigned)next);
+        sp = next;
+    }
+}
+
 int main(int argc, char** argv) {
     char* args[2] = { argc > 0 ? argv[0] : "mvc2", NULL };
     video_start();
@@ -352,6 +378,7 @@ int main(int argc, char** argv) {
     }
     mkdir(WII_HOME, 0777);
     log_start();
+    PPCExcptCurPanicFn = crash_log;
     host_log("Wii: video %dx%d, arena2 %p-%p", rmode->fbWidth, rmode->xfbHeight, SYS_GetArena2Lo(), SYS_GetArena2Hi());
     if (!naomi_map_ram()) {
         wii_stop("Memory", "the game's RAM could not be mapped at 0x0C000000", 0);
