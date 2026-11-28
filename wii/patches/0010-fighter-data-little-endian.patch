@@ -1,0 +1,268 @@
+diff --git a/include/char_tbl.h b/include/char_tbl.h
+index 7815a35..dfeb9b3 100644
+--- a/include/char_tbl.h
++++ b/include/char_tbl.h
+@@ -5,6 +5,9 @@
+ #include "types.h"
+ 
+ /* a sprite's sizes and turn, by an animation frame's zoom number (cg_zoom) */
++#ifdef WII_BE
++#pragma scalar_storage_order little-endian
++#endif
+ typedef struct SPR_PRM {
+ 	Uint16	zm_x;		/* 000: the width, in thousandths */
+ 	Uint16	zm_y;		/* 002: the height */
+@@ -14,6 +17,9 @@ typedef struct SPR_PRM {
+ 	Uint16	flip;		/* 00a: flips it */
+ 	Uint16	unk_0c[2];
+ } SPR_PRM;
++#ifdef WII_BE
++#pragma scalar_storage_order default
++#endif
+ 
+ /* the names Capcom's tables gave a frame's flags */
+ #define END_OF_DATA	0x80	/* end: the animation's last frame (the program's CG_END) */
+diff --git a/include/pl_data.h b/include/pl_data.h
+index c7dbc43..b18a3ed 100644
+--- a/include/pl_data.h
++++ b/include/pl_data.h
+@@ -4,9 +4,15 @@
+ #define PL_DATA_H
+ 
+ /* a box of an animation frame, in a work's hit_box_tbl table: its centre's offset and half its size */
++#ifdef WII_BE
++#pragma scalar_storage_order little-endian
++#endif
+ typedef struct HIT_BOX {
+ 	Sint16	x, w, y, h;
+ } HIT_BOX;
++#ifdef WII_BE
++#pragma scalar_storage_order default
++#endif
+ 
+ /* in the hit_box_tbl table, the body's box for each stance, against the other side */
+ #define PUSH_BOX	( 0x7e0 / 8 )
+@@ -75,6 +81,9 @@ typedef struct HIT_DATA {
+ #define CATCH_NG_MASK	0x3f	/* the frames, copied to catch_ng_timer */
+ 
+ /* where a thrower holds its victim, by the victim's character and the grip in the thrower's frame */
++#ifdef WII_BE
++#pragma scalar_storage_order little-endian
++#endif
+ typedef struct CATCH_POS {
+ 	Sint16	x;		/* 000: in front of the thrower */
+ 	Sint16	y;		/* 002: above it */
+@@ -83,8 +92,14 @@ typedef struct CATCH_POS {
+ 	Sint8	prio;		/* 006: the victim's draw priority against the thrower's */
+ 	Uint8	rot;		/* 007: the victim's rotation, in 256ths of the 16-bit angle */
+ } CATCH_POS;
++#ifdef WII_BE
++#pragma scalar_storage_order default
++#endif
+ 
+ /* a frame's boxes (frame_box_tbl, and frame_box for the current frame): numbers that box_ck compares in pairs */
++#ifdef WII_BE
++#pragma scalar_storage_order little-endian
++#endif
+ typedef struct FRAME_BOX {
+ 	Sint16	atck_box;	/* 000: the attack box (BOX_MASK); 0 none */
+ 	Sint16	atck_box2;	/* 002: a second attack box (> 0); negative, a throw's box (low 13 bits) */
+@@ -95,24 +110,39 @@ typedef struct FRAME_BOX {
+ 	Uint16	catch_box;	/* 00c: the box a throw can catch, 0 none */
+ 	Sint16	unk_0e;		/* 00e */
+ } FRAME_BOX;
++#ifdef WII_BE
++#pragma scalar_storage_order default
++#endif
+ 
+ /* each box word: a box in hit_box_tbl in the low 13 bits, its type above */
+ #define BOX_MASK	0x1fff	/* the box's number in hit_box_tbl */
+ 
+ /* a player's animation frame, copied whole to cg_prm */
++#ifdef WII_BE
++#pragma scalar_storage_order little-endian
++#endif
+ typedef struct CHAR_DATA {
+ 	Sint32	loop_ofs;	/* 000: the frame's first codes (cg_prm on); after a last frame, the offset in char_adrs the animation goes on from */
+ 	Uint8	unk_04[0x12 - 0x04];
+ 	Uint16	frame_box_no;	/* 012: the frame's entry in frame_box_tbl */
+ } CHAR_DATA;
++#ifdef WII_BE
++#pragma scalar_storage_order default
++#endif
+ 
+ /* a record of the computer's data: offsets, from the data's start, of its chance table, its
+    table of command picks (by level, in modes 0 and 1) and its command lists */
++#ifdef WII_BE
++#pragma scalar_storage_order little-endian
++#endif
+ typedef struct CPU_DATA {
+ 	Sint32	rate;
+ 	Sint32	sel;
+ 	Sint32	cmd;
+ } CPU_DATA;
++#ifdef WII_BE
++#pragma scalar_storage_order default
++#endif
+ 
+ /* each character's walking speed, forward and back, in 256ths: normally, sped up and in armour */
+ extern Sint16 walk_spd_tbl[][2];
+diff --git a/src/am_load.c b/src/am_load.c
+index a99b0a0..50bf7af 100644
+--- a/src/am_load.c
++++ b/src/am_load.c
+@@ -17,7 +17,11 @@ extern Sint32 stg_file_tbl[] ;	/* tex_load.c: the stage's two files, by stage_no
+ extern Sint32 stg_obj_tbl[] ;
+ 
+ /* the start of a block of data, from the table of offsets at its start */
++#ifdef WII_BE
++#define DATA_ADRS( top, n )	( ( Uint8 * )( top ) + ( Sint32 )__builtin_bswap32( ( Uint32 )( top )[n] ) )
++#else
+ #define DATA_ADRS( top, n )	( ( Uint8 * )( top ) + ( top )[n] )
++#endif
+ 
+ #define CHAR_LZ_TBL	( ( Sint32 * )CHAR_LZ_ADRS )
+ 
+diff --git a/src/pl_char.c b/src/pl_char.c
+index 63e3788..352bf67 100644
+--- a/src/pl_char.c
++++ b/src/pl_char.c
+@@ -6,6 +6,16 @@
+ #include "pl_char.h"
+ #include "pl_color_old.h"
+ 
++#ifdef WII_BE
++/* a model/animation file is little-endian: its words are read swapped */
++#define LE32( v )	( ( Sint32 )__builtin_bswap32( ( Uint32 )( v ) ) )
++#define CG_FIX( w )	do { ( w )->spr_no = LE32( ( w )->spr_no ) ; ( w )->cg_rival = ( Sint16 )__builtin_bswap16( ( Uint16 )( w )->cg_rival ) ; } while( 0 )
++#define EF_CG_FIX( w )	( EF_CG( w ).data.spr_no = LE32( EF_CG( w ).data.spr_no ) )
++#else
++#define LE32( v )	( v )
++#define CG_FIX( w )
++#define EF_CG_FIX( w )
++#endif
+ #define CG( w )	( *( CHAR_DATA * )&( w )->cg_prm )
+ 
+ /* the special palette lines, after the six colours' eight lines of 16 */
+@@ -21,17 +31,17 @@ int ef_char_set( PLAYER_WORK *ef_w, Uint8 group, Uint8 no )
+ 	ef_w->char_no.b.grp = group ;
+ 	ef_w->char_no.b.no = no ;
+ 	tbl = ( Uint32 * )( ef_w->char_adrs + ef_w->char_ofs ) ;
+-	tbl = ( Uint32 * )( ef_w->char_adrs + tbl[group] ) ;
+-	ef_w->cg_adrs = ( Sint8 * )( tbl[no] + ef_w->char_adrs ) ;
+-	EF_CG( ef_w ).data = *( EF_CHAR_DATA * )ef_w->cg_adrs ;
++	tbl = ( Uint32 * )( ef_w->char_adrs + LE32( LE32( tbl[group] ) ) ) ;
++	ef_w->cg_adrs = ( Sint8 * )( LE32( tbl[no] ) + ef_w->char_adrs ) ;
++	EF_CG( ef_w ).data = *( EF_CHAR_DATA * )ef_w->cg_adrs ; EF_CG_FIX( ef_w ) ;
+ 	EF_CG( ef_w ).prio_l = 0 ;
+ 	EF_CG( ef_w ).se_l = 0 ;
+ 	EF_CG( ef_w ).rival_l = 0 ;
+ 	if( !ef_w->cg_ctr ){
+ 		do {
+ 			ef_w->cg_adrs = ef_w->cg_adrs + sizeof( EF_CHAR_DATA ) ;
+-			if( ef_w->cg_end_flag & CG_END ) ef_w->cg_adrs = ( Sint8 * )( ef_w->char_adrs + ( ( EF_CHAR_DATA * )ef_w->cg_adrs )->loop_ofs ) ;
+-			EF_CG( ef_w ).data = *( EF_CHAR_DATA * )ef_w->cg_adrs ;
++			if( ef_w->cg_end_flag & CG_END ) ef_w->cg_adrs = ( Sint8 * )( ef_w->char_adrs + LE32( ( ( EF_CHAR_DATA * )ef_w->cg_adrs )->loop_ofs ) ) ;
++			EF_CG( ef_w ).data = *( EF_CHAR_DATA * )ef_w->cg_adrs ; EF_CG_FIX( ef_w ) ;
+ 			EF_CG( ef_w ).prio_l = 0 ;
+ 			EF_CG( ef_w ).se_l = 0 ;
+ 			EF_CG( ef_w ).rival_l = 0 ;
+@@ -50,18 +60,18 @@ void ef_char_set2( PLAYER_WORK *ef_w, Uint8 group, Uint8 no, int frame )
+ 	ef_w->char_no.b.grp = group ;
+ 	ef_w->char_no.b.no = no ;
+ 	tbl = ( Uint32 * )( ef_w->char_adrs + ef_w->char_ofs ) ;
+-	tbl = ( Uint32 * )( ef_w->char_adrs + tbl[group] ) ;
+-	ef_w->cg_adrs = ( Sint8 * )( tbl[no] + ef_w->char_adrs ) ;
++	tbl = ( Uint32 * )( ef_w->char_adrs + LE32( LE32( tbl[group] ) ) ) ;
++	ef_w->cg_adrs = ( Sint8 * )( LE32( tbl[no] ) + ef_w->char_adrs ) ;
+ 	ef_w->cg_adrs = ef_w->cg_adrs + frame * sizeof( EF_CHAR_DATA ) ;
+-	EF_CG( ef_w ).data = *( EF_CHAR_DATA * )ef_w->cg_adrs ;
++	EF_CG( ef_w ).data = *( EF_CHAR_DATA * )ef_w->cg_adrs ; EF_CG_FIX( ef_w ) ;
+ 	EF_CG( ef_w ).prio_l = 0 ;
+ 	EF_CG( ef_w ).se_l = 0 ;
+ 	EF_CG( ef_w ).rival_l = 0 ;
+ 	if( !ef_w->cg_ctr ){
+ 		do {
+ 			ef_w->cg_adrs = ef_w->cg_adrs + sizeof( EF_CHAR_DATA ) ;
+-			if( ef_w->cg_end_flag & CG_END ) ef_w->cg_adrs = ( Sint8 * )( ef_w->char_adrs + ( ( EF_CHAR_DATA * )ef_w->cg_adrs )->loop_ofs ) ;
+-			EF_CG( ef_w ).data = *( EF_CHAR_DATA * )ef_w->cg_adrs ;
++			if( ef_w->cg_end_flag & CG_END ) ef_w->cg_adrs = ( Sint8 * )( ef_w->char_adrs + LE32( ( ( EF_CHAR_DATA * )ef_w->cg_adrs )->loop_ofs ) ) ;
++			EF_CG( ef_w ).data = *( EF_CHAR_DATA * )ef_w->cg_adrs ; EF_CG_FIX( ef_w ) ;
+ 			EF_CG( ef_w ).prio_l = 0 ;
+ 			EF_CG( ef_w ).se_l = 0 ;
+ 			EF_CG( ef_w ).rival_l = 0 ;
+@@ -80,8 +90,8 @@ Sint8 ef_char_move( PLAYER_WORK *ef_w )
+ 	if( !--ef_w->cg_ctr ){
+ 		do {
+ 			ef_w->cg_adrs = ef_w->cg_adrs + sizeof( EF_CHAR_DATA ) ;
+-			if( ( end = ef_w->cg_end_flag & CG_END ) ) ef_w->cg_adrs = ( Sint8 * )( ef_w->char_adrs + ( ( EF_CHAR_DATA * )ef_w->cg_adrs )->loop_ofs ) ;
+-			EF_CG( ef_w ).data = *( EF_CHAR_DATA * )ef_w->cg_adrs ;
++			if( ( end = ef_w->cg_end_flag & CG_END ) ) ef_w->cg_adrs = ( Sint8 * )( ef_w->char_adrs + LE32( ( ( EF_CHAR_DATA * )ef_w->cg_adrs )->loop_ofs ) ) ;
++			EF_CG( ef_w ).data = *( EF_CHAR_DATA * )ef_w->cg_adrs ; EF_CG_FIX( ef_w ) ;
+ 			EF_CG( ef_w ).prio_l = 0 ;
+ 			EF_CG( ef_w ).se_l = 0 ;
+ 			EF_CG( ef_w ).rival_l = 0 ;
+@@ -102,7 +112,7 @@ Sint8 pl_char_move( PLAYER_WORK *pl_w )
+ 		do {
+ 			pl_w->cg_adrs += sizeof( CHAR_DATA ) ;
+ 			if( ( end = pl_w->cg_end_flag & CG_END ) ) pl_w->cg_adrs = ( Sint8 * )( pl_w->char_adrs + ( ( CHAR_DATA * )pl_w->cg_adrs )->loop_ofs ) ;
+-			CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ;
++			CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ; CG_FIX( pl_w ) ;
+ 		} while( !pl_w->cg_ctr ) ;
+ 		pl_w->frame_box = &pl_w->frame_box_tbl[( ( CHAR_DATA * )pl_w->cg_adrs )->frame_box_no] ;
+ 		if( pl_w->cg_se ) cg_se_req( pl_w ) ;
+@@ -120,14 +130,14 @@ void pl_char_set( PLAYER_WORK *pl_w, Uint8 group, Uint8 no )
+ 	pl_w->char_no.b.grp = group ;
+ 	pl_w->char_no.b.no = no ;
+ 	tbl = ( Uint32 * )( pl_w->char_adrs + pl_w->char_ofs ) ;
+-	tbl = ( Uint32 * )( pl_w->char_adrs + tbl[group] ) ;
+-	pl_w->cg_adrs = ( Sint8 * )( tbl[no] + pl_w->char_adrs ) ;
+-	CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ;
++	tbl = ( Uint32 * )( pl_w->char_adrs + LE32( LE32( tbl[group] ) ) ) ;
++	pl_w->cg_adrs = ( Sint8 * )( LE32( tbl[no] ) + pl_w->char_adrs ) ;
++	CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ; CG_FIX( pl_w ) ;
+ 	if( !pl_w->cg_ctr ){
+ 		do {
+ 			pl_w->cg_adrs += sizeof( CHAR_DATA ) ;
+ 			if( pl_w->cg_end_flag & CG_END ) pl_w->cg_adrs = ( Sint8 * )( pl_w->char_adrs + ( ( CHAR_DATA * )pl_w->cg_adrs )->loop_ofs ) ;
+-			CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ;
++			CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ; CG_FIX( pl_w ) ;
+ 		} while( !pl_w->cg_ctr ) ;
+ 	}
+ 	pl_w->frame_box = &pl_w->frame_box_tbl[( ( CHAR_DATA * )pl_w->cg_adrs )->frame_box_no] ;
+@@ -145,15 +155,15 @@ void pl_char_set2( PLAYER_WORK *pl_w, Uint8 group, Sint8 no, int frame )
+ 	pl_w->char_no.b.grp = group ;
+ 	pl_w->char_no.b.no = no ;
+ 	tbl = ( Uint32 * )( pl_w->char_adrs + pl_w->char_ofs ) ;
+-	tbl = ( Uint32 * )( pl_w->char_adrs + tbl[group] ) ;
+-	pl_w->cg_adrs = ( Sint8 * )( tbl[( Uint8 )no] + pl_w->char_adrs ) ;
++	tbl = ( Uint32 * )( pl_w->char_adrs + LE32( LE32( tbl[group] ) ) ) ;
++	pl_w->cg_adrs = ( Sint8 * )( LE32( tbl[( Uint8 )no] ) + pl_w->char_adrs ) ;
+ 	pl_w->cg_adrs += frame * sizeof( CHAR_DATA ) ;
+-	CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ;
++	CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ; CG_FIX( pl_w ) ;
+ 	if( !pl_w->cg_ctr ){
+ 		do {
+ 			pl_w->cg_adrs += sizeof( CHAR_DATA ) ;
+ 			if( pl_w->cg_end_flag & CG_END ) pl_w->cg_adrs = ( Sint8 * )( pl_w->char_adrs + ( ( CHAR_DATA * )pl_w->cg_adrs )->loop_ofs ) ;
+-			CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ;
++			CG( pl_w ) = *( CHAR_DATA * )pl_w->cg_adrs ; CG_FIX( pl_w ) ;
+ 		} while( !pl_w->cg_ctr ) ;
+ 	}
+ 	pl_w->frame_box = &pl_w->frame_box_tbl[( ( CHAR_DATA * )pl_w->cg_adrs )->frame_box_no] ;
+diff --git a/src/tex_load.c b/src/tex_load.c
+index 04b1a72..cae8fcc 100644
+--- a/src/tex_load.c
++++ b/src/tex_load.c
+@@ -17,7 +17,11 @@ static OBJ_FILE *obj_file_host( OBJ_FILE *of ) ;
+ #define VS_OBJ		OBJ_FILE_AT( DM06_OBJ_ADRS )	/* the model file of scene 10 */
+ 
+ /* a part of a loaded file, from the table of offsets at its start */
++#ifdef WII_BE
++#define FILE_PART( p, n )	( ( void * )&( ( Uint8 * )( p ) )[__builtin_bswap32( ( ( Uint32 * )( p ) )[n] )] )
++#else
+ #define FILE_PART( p, n )	( ( void * )&( ( Uint8 * )( p ) )[( ( Sint32 * )( p ) )[n]] )
++#endif
+ 
+ extern int file_load( int no, void *adrs, int flag );
+ extern void load_speed_set( int time );
