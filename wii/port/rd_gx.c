@@ -178,6 +178,15 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
         bytes += level_bytes(src->format, w >> k > 1 ? w >> k : 1, h >> k > 1 ? h >> k : 1);
     }
     t->w = w, t->h = h, t->levels = levels;
+    {
+        static int nlog;
+        /* an odd size, a mip chain, or a corner-only square is where a conversion could go wrong: log the first of each */
+        if (nlog < 120 && ((w & 7) || (h & 3) || levels || src->corner || w > 512 || h > 512)) {
+            nlog++;
+            host_log("rd_gx: tex %p %dx%d fmt %d levels %d/%d corner %d serial %u", (const void*)src, w, h, src->format, levels, src->levels, src->corner,
+                     (unsigned)src->serial);
+        }
+    }
     t->pal = src->format == RD_PAL4 ? 4 : src->format == RD_PAL8 ? 8 : 0;
     t->fmt = t->pal == 4 ? GX_TF_CI4 : t->pal == 8 ? GX_TF_CI8 : src->format == RD_RGB565 ? GX_TF_RGB565 : GX_TF_RGB5A3;
     out = memalign(32, bytes);
