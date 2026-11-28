@@ -12,7 +12,7 @@
  *    the depth, not written, drawn far to near by each triangle's mean 1/w).
  *  - textures: ARGB1555/ARGB4444 as RGB5A3, RGB565 as it is, PAL4/PAL8 as CI4/CI8 with the palette loaded as a TLUT
  *    for each state, so a palette change costs 16 or 256 entries and no texel.
- * Not done yet: fog, mip maps, the GPU's own model path (rd_gpu_tl stays 0), destination alpha.
+ * Mip maps are the game's own levels, filtered trilinear when the state is bilinear. Not done yet: fog, the GPU's own model path (rd_gpu_tl stays 0), destination alpha.
  */
 
 #include <gccore.h>
@@ -41,6 +41,7 @@ typedef struct TEX {
     int w, h;
     int fmt;            /* a GX_TF_ */
     int pal;            /* 0, 4 or 8: the entries a TLUT loads */
+    int levels;         /* mip levels after the first */
     void* data;
     size_t bytes;
     GXTexObj obj;
@@ -96,26 +97,24 @@ static void tex_flush_all(void) {
     tex_bytes = 0;
 }
 
-/* t's texels in GX's tiled layout; 0 when there is no room */
-static int tex_convert(TEX* t, const RD_TEXTURE* src) {
-    int w = src->width, h = src->height, x, y, tx, ty;
-    size_t bytes;
-    uint8_t* out;
-    const uint16_t* s16 = (const uint16_t*)src->texels;
-    const uint8_t* s8 = (const uint8_t*)src->texels;
-
-    if (src->texels == NULL || w < 1 || h < 1 || w > 1024 || h > 1024) {
-        return 0;
+/* the bytes one level of w by h takes in GX's tiled layout */
+static size_t level_bytes(int format, int w, int h) {
+    if (format == RD_PAL4) {
+        return (size_t)((w + 7) & ~7) * ((h + 7) & ~7) / 2;
     }
-    t->w = w, t->h = h;
-    if (src->format == RD_PAL4) {
+    if (format == RD_PAL8) {
+        return (size_t)((w + 7) & ~7) * ((h + 3) & ~3);
+    }
+    return (size_t)((w + 3) & ~3) * ((h + 3) & ~3) * 2;
+}
+
+/* one level's texels (src, w by h, untwiddled) tiled into out, level_bytes long */
+static void conv_level(int format, const void* src, int w, int h, uint8_t* out) {
+    const uint16_t* s16 = (const uint16_t*)src;
+    const uint8_t* s8 = (const uint8_t*)src;
+    int x, y, tx, ty;
+    if (format == RD_PAL4) {
         int pw = (w + 7) & ~7, ph = (h + 7) & ~7;
-        bytes = (size_t)pw * ph / 2;
-        t->fmt = GX_TF_CI4, t->pal = 4;
-        out = memalign(32, bytes);
-        if (out == NULL) {
-            return 0;
-        }
         for (ty = 0; ty < ph / 8; ty++) {
             for (tx = 0; tx < pw / 8; tx++) {
                 uint8_t* d = out + ((size_t)(ty * (pw / 8) + tx)) * 32;
@@ -129,14 +128,8 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
                 }
             }
         }
-    } else if (src->format == RD_PAL8) {
+    } else if (format == RD_PAL8) {
         int pw = (w + 7) & ~7, ph = (h + 3) & ~3;
-        bytes = (size_t)pw * ph;
-        t->fmt = GX_TF_CI8, t->pal = 8;
-        out = memalign(32, bytes);
-        if (out == NULL) {
-            return 0;
-        }
         for (ty = 0; ty < ph / 4; ty++) {
             for (tx = 0; tx < pw / 8; tx++) {
                 uint8_t* d = out + ((size_t)(ty * (pw / 8) + tx)) * 32;
@@ -151,12 +144,6 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
         }
     } else {
         int pw = (w + 3) & ~3, ph = (h + 3) & ~3;
-        bytes = (size_t)pw * ph * 2;
-        t->fmt = src->format == RD_RGB565 ? GX_TF_RGB565 : GX_TF_RGB5A3, t->pal = 0;
-        out = memalign(32, bytes);
-        if (out == NULL) {
-            return 0;
-        }
         for (ty = 0; ty < ph / 4; ty++) {
             for (tx = 0; tx < pw / 4; tx++) {
                 uint16_t* d = (uint16_t*)(out + ((size_t)(ty * (pw / 4) + tx)) * 32);
@@ -164,20 +151,52 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
                     int sy = ty * 4 + y < h ? ty * 4 + y : h - 1;
                     for (x = 0; x < 4; x++) {
                         int sx = tx * 4 + x < w ? tx * 4 + x : w - 1;
-                        d[y * 4 + x] = t->fmt == GX_TF_RGB565 ? s16[sy * w + sx] : to_5a3(src->format, s16[sy * w + sx]);
+                        d[y * 4 + x] = format == RD_RGB565 ? s16[sy * w + sx] : to_5a3(format, s16[sy * w + sx]);
                     }
                 }
             }
         }
+    }
+}
+
+/* t's texels, and their mip levels, in GX's layout (each level after the one before); 0 when there is no room */
+static int tex_convert(TEX* t, const RD_TEXTURE* src) {
+    int w = src->width, h = src->height, k, levels = 0;
+    size_t bytes = 0, at = 0;
+    uint8_t* out;
+
+    if (src->texels == NULL || w < 1 || h < 1 || w > 1024 || h > 1024) {
+        return 0;
+    }
+    for (k = 1; k <= src->levels && k <= 10; k++) {
+        if (src->mip[k] == NULL) {
+            break;
+        }
+        levels = k;
+    }
+    for (k = 0; k <= levels; k++) {
+        bytes += level_bytes(src->format, w >> k > 1 ? w >> k : 1, h >> k > 1 ? h >> k : 1);
+    }
+    t->w = w, t->h = h, t->levels = levels;
+    t->pal = src->format == RD_PAL4 ? 4 : src->format == RD_PAL8 ? 8 : 0;
+    t->fmt = t->pal == 4 ? GX_TF_CI4 : t->pal == 8 ? GX_TF_CI8 : src->format == RD_RGB565 ? GX_TF_RGB565 : GX_TF_RGB5A3;
+    out = memalign(32, bytes);
+    if (out == NULL) {
+        return 0;
+    }
+    for (k = 0; k <= levels; k++) {
+        int lw = w >> k > 1 ? w >> k : 1, lh = h >> k > 1 ? h >> k : 1;
+        conv_level(src->format, k == 0 ? src->texels : src->mip[k], lw, lh, out + at);
+        at += level_bytes(src->format, lw, lh);
     }
     DCFlushRange(out, bytes);
     t->data = out;
     t->bytes = bytes;
     tex_bytes += bytes;
     if (t->pal) {
-        GX_InitTexObjCI(&t->obj, out, (u16)w, (u16)h, (u8)t->fmt, GX_REPEAT, GX_REPEAT, GX_FALSE, GX_TLUT0);
+        GX_InitTexObjCI(&t->obj, out, (u16)w, (u16)h, (u8)t->fmt, GX_REPEAT, GX_REPEAT, levels ? GX_TRUE : GX_FALSE, GX_TLUT0);
     } else {
-        GX_InitTexObj(&t->obj, out, (u16)w, (u16)h, (u8)t->fmt, GX_REPEAT, GX_REPEAT, GX_FALSE);
+        GX_InitTexObj(&t->obj, out, (u16)w, (u16)h, (u8)t->fmt, GX_REPEAT, GX_REPEAT, levels ? GX_TRUE : GX_FALSE);
     }
     return 1;
 }
@@ -345,7 +364,15 @@ static int apply_state(const RD_STATE* s, int list, int st) {
             load_palette(s->palette, t->pal == 4 ? 16 : 256);
         }
         GX_InitTexObjWrapMode(&t->obj, wrap_mode(s->uv_mode & 2, s->uv_mode & 8), wrap_mode(s->uv_mode & 1, s->uv_mode & 4));
-        GX_InitTexObjFilterMode(&t->obj, s->bilinear ? GX_LINEAR : GX_NEAR, s->bilinear ? GX_LINEAR : GX_NEAR);
+        if (t->levels) {
+            /* the TSP's D adjust, as rd_soft.c's table */
+            static const float dbias[4] = { 0.0f, -4.0f, -2.0f, -1.0f };
+            float bias = (s->mip_d & 15) < 4 ? dbias[s->mip_d & 15] : 0.0f;
+            GX_InitTexObjLOD(&t->obj, s->bilinear ? GX_LIN_MIP_LIN : GX_NEAR_MIP_NEAR, s->bilinear ? GX_LINEAR : GX_NEAR, 0.0f,
+                             (f32)t->levels, bias, GX_FALSE, GX_TRUE, GX_ANISO_1);
+        } else {
+            GX_InitTexObjFilterMode(&t->obj, s->bilinear ? GX_LINEAR : GX_NEAR, s->bilinear ? GX_LINEAR : GX_NEAR);
+        }
         GX_LoadTexObj(&t->obj, GX_TEXMAP0);
     }
     set_tev(s, t != NULL);
