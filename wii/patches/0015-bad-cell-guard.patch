@@ -1,0 +1,32 @@
+diff --git a/src/sprite.c b/src/sprite.c
+index 7e177ec..40ee29b 100644
+--- a/src/sprite.c
++++ b/src/sprite.c
+@@ -251,6 +251,13 @@ int sprite_tex_set( PLAYER_WORK *w )
+ 		cw = *cell ++ << 3 ;
+ 		ch = *cell ++ << 3 ;
+ 		size = cw * ch >> 1 ;
++#ifdef WII_BE
++		if( cw <= 0 || ch <= 0 || size > 0x20000 ){
++			extern void host_log( const char *fmt, ... ) ;
++			host_log( "bad cell: spr %d part %d cell_adrs %p ofs %x cw %d ch %d (spr_adrs %p)", w->spr_no, PART( p )->no, w->cell_adrs, ( unsigned )LEW32( ( ( Sint32 * )w->cell_adrs )[PART( p )->no] ), cw, ch, w->spr_adrs ) ;
++			cw = 8 ; ch = 8 ; size = 32 ;
++		}
++#endif
+ 		lz_unpack( ( Sint8 * )cell, size, dst ) ;
+ 		if( cw <= ch ){
+ 			nx = 1 ;
+@@ -357,6 +364,13 @@ int sprite_set_load( PLAYER_WORK *w, int id )
+ 				cell += 2 ;
+ 				thd->width = *cell ++ << 3 ;
+ 				thd->height = *cell ++ << 3 ;
++#ifdef WII_BE
++				if( thd->width <= 0 || thd->height <= 0 || thd->width * thd->height > 0x40000 ){
++					extern void host_log( const char *fmt, ... ) ;
++					host_log( "bad cell (set): part %d cell_adrs %p w %d h %d", PART( p )->no, w->cell_adrs, thd->width, thd->height ) ;
++					thd->width = 8 ; thd->height = 8 ;
++				}
++#endif
+ 				thd->type = 0x502 ;
+ 				thd->address = dst ;
+ 				thd->globl_index = 0 ;
