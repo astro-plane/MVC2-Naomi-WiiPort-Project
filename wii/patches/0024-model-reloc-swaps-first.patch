@@ -1,0 +1,29 @@
+--- a/src/tex_load.c	2026-11-28 12:55:12.904844287 -0700
++++ b/src/tex_load.c	2026-11-28 13:38:25.986930797 -0700
+@@ -314,6 +314,26 @@
+ 	Sint32 *tbl ;
+ 	int i ;
+ 
++#ifdef WII_BE
++	/* a file fresh from the disc is little-endian: swap it to native before moving its pointers */
++	if( ( Uint32 )p[1] > 0xffff ){
++		Sint32 *t0 ;
++		int n ;
++		p[0] = ( Sint32 )sw32( ( Uint32 )p[0] ) ;
++		p[1] = ( Sint32 )sw32( ( Uint32 )p[1] ) ;
++		p[2] = ( Sint32 )sw32( ( Uint32 )p[2] ) ;
++		ofs = p[0] - ( Sint32 )data - 16 ;
++		t0 = ( Sint32 * )( p[0] - ofs ) ;
++		for( n = 0 ; n < p[1] ; n ++ ) t0[n] = ( Sint32 )sw32( ( Uint32 )t0[n] ) ;
++		for( thd = ( NLthd * )( p[2] - ofs ) ; thd->width ; thd ++ ){
++			thd->width = sw16( thd->width ) ;
++			thd->height = sw16( thd->height ) ;
++			thd->type = sw32( thd->type ) ;
++			thd->address = ( void * )sw32( ( Uint32 )thd->address ) ;
++			thd->globl_index = sw32( thd->globl_index ) ;
++		}
++	}
++#endif
+ 	ofs = p[0] - ( Sint32 )data - 16 ;	/* the file was built to sit at p[0] - 16 */
+ 	p[0] -= ofs ;
+ 	p[2] -= ofs ;
