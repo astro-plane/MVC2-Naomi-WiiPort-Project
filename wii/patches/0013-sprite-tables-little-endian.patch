@@ -1,0 +1,105 @@
+diff --git a/src/sprite.c b/src/sprite.c
+index 6a99491..7e177ec 100644
+--- a/src/sprite.c
++++ b/src/sprite.c
+@@ -4,11 +4,22 @@
+ #include "load.h"
+ 
+ /* one cell of a sprite: where it goes, its palette and flips, and its number */
++#ifdef WII_BE
++#define LEW32( v )	( ( Sint32 )__builtin_bswap32( ( Uint32 )( v ) ) )
++#define LEW16( v )	( ( Uint16 )__builtin_bswap16( ( Uint16 )( v ) ) )
++#pragma scalar_storage_order little-endian
++#else
++#define LEW32( v )	( v )
++#define LEW16( v )	( v )
++#endif
+ typedef struct SPR_PART {
+ 	Sint16	x, y;		/* 000: its offset from the cell before */
+ 	Uint16	attr;		/* 004: its first colour (PART_COL) and its flips */
+ 	Uint16	no;		/* 006: the cell */
+ } SPR_PART;
++#ifdef WII_BE
++#pragma scalar_storage_order default
++#endif
+ 
+ /* a cell's attr: its first colour and its flips */
+ #define PART_COL	0x03ff	/* mask: the cell's first colour, a palette line * 16 */
+@@ -228,14 +239,14 @@ int sprite_tex_set( PLAYER_WORK *w )
+ 	w->tile_top = tile_cnt ;
+ 	dst = SPR_BUFF ;
+ 	cache_inv( dst, 0x20000 ) ;
+-	p = ( Uint16 * )( w->spr_adrs + ( ( Sint32 * )w->spr_adrs )[w->spr_no & SPR_NO_MASK] ) ;
+-	cnt = *p ;
++	p = ( Uint16 * )( w->spr_adrs + LEW32( ( ( Sint32 * )w->spr_adrs )[w->spr_no & SPR_NO_MASK] ) ) ;
++	cnt = LEW16( *p ) ;
+ 	p = p + 1 ;
+ 	i = 0 ;
+ 	while( cnt > i ){
+ 		if( w->col_flag == 0 ) col = ( PART( p )->attr & 0x3ff ) >> 4 ;
+ 		else col = ( w->col_no * 16 + PART( p )->attr & 0x3ff ) >> 4 ;
+-		cell = w->cell_adrs + ( ( Sint32 * )w->cell_adrs )[PART( p )->no] ;
++		cell = w->cell_adrs + LEW32( ( ( Sint32 * )w->cell_adrs )[PART( p )->no] ) ;
+ 		cell += 2 ;
+ 		cw = *cell ++ << 3 ;
+ 		ch = *cell ++ << 3 ;
+@@ -325,8 +336,8 @@ int sprite_set_load( PLAYER_WORK *w, int id )
+ 	for( i = 0 ; i < cnt ; i ++ ){
+ 		if( 0 ) k = used ;
+ 		adrs = w->spr_adrs ;
+-		p = ( Uint16 * )( adrs + ( ( Sint32 * )adrs )[i] ) ;
+-		n = *p ;
++		p = ( Uint16 * )( adrs + LEW32( ( ( Sint32 * )adrs )[i] ) ) ;
++		n = LEW16( *p ) ;
+ 		p ++ ;
+ 		top[i] = k ;
+ 		for( j = 0 ; n > j ; j ++ ){
+@@ -342,7 +353,7 @@ int sprite_set_load( PLAYER_WORK *w, int id )
+ 				cell_no_buff[used] = PART( p )->no ;
+ 				if( w->col_flag == 0 ) *pal = ( PART( p )->attr & 0x3ff ) >> 4 ;
+ 				else *pal = ( w->col_no * 16 + PART( p )->attr & 0x3ff ) >> 4 ;
+-				cell = w->cell_adrs + ( ( Sint32 * )w->cell_adrs )[PART( p )->no] ;
++				cell = w->cell_adrs + LEW32( ( ( Sint32 * )w->cell_adrs )[PART( p )->no] ) ;
+ 				cell += 2 ;
+ 				thd->width = *cell ++ << 3 ;
+ 				thd->height = *cell ++ << 3 ;
+@@ -574,8 +585,8 @@ static int sprite_put( PLAYER_WORK *w )
+ 	int cnt, n, i, j, total ;
+ 	Sint32 ang ;
+ 
+-	p = ( Uint16 * )( w->spr_adrs + ( ( Sint32 * )w->spr_adrs )[w->spr_no & SPR_NO_MASK] ) ;
+-	cnt = *p ++ ;
++	p = ( Uint16 * )( w->spr_adrs + LEW32( ( ( Sint32 * )w->spr_adrs )[w->spr_no & SPR_NO_MASK] ) ) ;
++	cnt = LEW16( *p ++ ) ;
+ 	tile = &tile_buff[w->tile_top] ;
+ 	if( !w->disp_ang ){
+ 		x0 = nlFloor( w->disp_x ) ;
+@@ -599,7 +610,7 @@ static int sprite_put( PLAYER_WORK *w )
+ 	spr.offset_color = 0 ;
+ 	i = 0, total = 0 ;
+ 	while( cnt > i ){
+-		cell = w->cell_adrs + ( ( Sint32 * )w->cell_adrs )[PART( p )->no] ;
++		cell = w->cell_adrs + LEW32( ( ( Sint32 * )w->cell_adrs )[PART( p )->no] ) ;
+ 		n = tile->cnt + 1 ;
+ 		uv = tile->size / 32.0f ;
+ 		if( n + w->tile_top > 0x180 ) return -1 ;
+@@ -693,8 +704,8 @@ static int sprite_set_put( PLAYER_WORK *w )
+ 	int cnt, i, total ;
+ 	Sint32 ang ;
+ 
+-	p = ( Uint16 * )( w->spr_adrs + ( ( Sint32 * )w->spr_adrs )[w->spr_no & SPR_NO_MASK] ) ;
+-	cnt = *p ++ ;
++	p = ( Uint16 * )( w->spr_adrs + LEW32( ( ( Sint32 * )w->spr_adrs )[w->spr_no & SPR_NO_MASK] ) ) ;
++	cnt = LEW16( *p ++ ) ;
+ 	if( !w->disp_ang ){
+ 		x0 = nlFloor( w->disp_x ) ;
+ 		y0 = nlFloor( w->disp_y ) ;
+@@ -719,7 +730,7 @@ static int sprite_set_put( PLAYER_WORK *w )
+ 	i = 0, total = 0 ;
+ 	while( cnt > i ){
+ 		spr.sprno = *map ++ + w->work_no * 256 + 0x390 ;
+-		cell = w->cell_adrs + ( ( Sint32 * )w->cell_adrs )[PART( p )->no] ;
++		cell = w->cell_adrs + LEW32( ( ( Sint32 * )w->cell_adrs )[PART( p )->no] ) ;
+ 		spr.u0 = 0.0f ;
+ 		spr.v0 = 0.0f ;
+ 		spr.u1 = ( Float )cell[0] / cell[2] ;
