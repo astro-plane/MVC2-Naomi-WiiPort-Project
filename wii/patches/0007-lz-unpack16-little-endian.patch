@@ -1,0 +1,37 @@
+diff --git a/src/pl_char.c b/src/pl_char.c
+index 63e3788..5864535 100644
+--- a/src/pl_char.c
++++ b/src/pl_char.c
+@@ -392,6 +392,13 @@ int lz_unpack( Sint8 *src, int size, Uint8 *dst )
+ 	return size ;
+ }
+ 
++#ifdef WII_BE
++/* the packed words are little-endian; the texels they carry are copied as they are, and so stay so */
++#define LZ16( w )	( ( Uint16 )__builtin_bswap16( ( Uint16 )( w ) ) )
++#else
++#define LZ16( w )	( ( Uint16 )( w ) )
++#endif
++
+ /****************************************************************/
+ /*			Unpack word data the same way: a copy is ( w >>		*/
+ /*			11 ) words, or the next word's count when that		*/
+@@ -407,15 +414,15 @@ void lz_unpack16( Sint16 *src, Uint16 *dst )
+ 
+ 	for( ;; ){
+ 		if( !bit ){
+-			flag = *src ++ ;
++			flag = ( Sint16 )LZ16( *src ++ ) ;
+ 			bit = 0x8000 ;
+ 		}
+ 		if( flag & bit ){
+-			w = *src ++ & 0xffff ;
++			w = LZ16( *src ++ ) ;
+ 			if( w >> 11 ){
+ 				n = w >> 11 ;
+ 				w = w & 0x7ff ;
+-			} else n = *src ++ & 0xffff ;
++			} else n = LZ16( *src ++ ) ;
+ 			if( !w ){
+ 				if( !n ) return ;
+ 				do {
