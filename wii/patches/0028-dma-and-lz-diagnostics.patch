@@ -1,0 +1,32 @@
+diff --git a/src/dc/am_load.c b/src/dc/am_load.c
+--- a/src/dc/am_load.c
++++ b/src/dc/am_load.c
+@@ -464,6 +464,17 @@
+ 			}
+ 			break ;
+ 		case GDD_STAT_COMPLETE:
++#ifdef WII_BE
++			{
++				static int nl = 0 ;
++				extern void host_log( const char *fmt, ... ) ;
++				if( nl < 150 ){
++					const Uint8 *q = ( const Uint8 * )ctrl->dst ;
++					nl ++ ;
++					host_log( "dma done: kind %d file 0x%x dst %p size %d | %02x%02x%02x%02x %02x%02x%02x%02x", ctrl->kind, ctrl->no, ( void * )ctrl->dst, ( int )ctrl->size, q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7] ) ;
++				}
++			}
++#endif
+ 			gdFsClose( ctrl->gdfs ) ;
+ 			ctrl->gdfs = NULL ;
+ 			ctrl->step = 0 ;
+diff --git a/src/pl_char.c b/src/pl_char.c
+--- a/src/pl_char.c
++++ b/src/pl_char.c
+@@ -444,6 +444,7 @@
+ 		/* a real picture is a few 64 KB at most: anything more is a bad pointer, and stops here */
+ 		if( dst - dst0 > 0x80000 || src - src0 > 0x80000 ){
+ 			host_log( "lz_unpack16 ran away: src %p dst %p (now %p %p)", src0, dst0, src, dst ) ;
++			host_log( "  src head %04x %04x %04x %04x %04x %04x %04x %04x ret %p", ( Uint16 )src0[0], ( Uint16 )src0[1], ( Uint16 )src0[2], ( Uint16 )src0[3], ( Uint16 )src0[4], ( Uint16 )src0[5], ( Uint16 )src0[6], ( Uint16 )src0[7], __builtin_return_address( 0 ) ) ;
+ 			return ;
+ 		}
+ #endif
