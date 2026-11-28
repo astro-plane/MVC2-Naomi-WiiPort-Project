@@ -1,0 +1,83 @@
+diff --git a/ports/port/nl/nl_tex.c b/ports/port/nl/nl_tex.c
+index 9764f1c..be19d9c 100644
+--- a/ports/port/nl/nl_tex.c
++++ b/ports/port/nl/nl_tex.c
+@@ -59,6 +59,12 @@ static uint32_t twiddle_col[1024], twiddle_row[1024];
+      ROW8((o) + 4 * (w), GET, 4), ROW8((o) + 5 * (w), GET, 5), ROW8((o) + 6 * (w), GET, 6),             \
+      ROW8((o) + 7 * (w), GET, 7))
+ #define TEXEL(k) s[k]
++#ifdef WII_BE
++#define LE16(v) __builtin_bswap16(v)    /* texture and palette data come off the disc little-endian */
++#else
++#define LE16(v) (v)
++#endif
++#define TEXEL16(k) LE16(s[k])
+ #define NIBBLE(k) (uint8_t)(s[(k) >> 1] >> ((k) & 1) * 4 & 15)
+ 
+ static int blocks(int w, int h) {
+@@ -172,7 +178,7 @@ static int unpack_level(int kind, int w, int h, const void* data, void* out) {
+                 for (x = 0; x < w; x += 8) {
+                     const uint16_t* s = p + col[x] + twiddle_row[y];
+                     uint16_t* o = (uint16_t*)out + y * w + x;
+-                    BLOCK8(o, w, TEXEL);
++                    BLOCK8(o, w, TEXEL16);
+                 }
+             }
+             return 1;
+@@ -180,7 +186,7 @@ static int unpack_level(int kind, int w, int h, const void* data, void* out) {
+         for (y = 0; y < h; y++) {
+             const uint16_t* row = p + twiddle_row[y];
+             for (x = 0; x < w; x++) {
+-                ((uint16_t*)out)[y * w + x] = row[col[x]];
++                ((uint16_t*)out)[y * w + x] = LE16(row[col[x]]);
+             }
+         }
+         return 1;
+@@ -196,7 +202,7 @@ static int unpack_level(int kind, int w, int h, const void* data, void* out) {
+             }
+         }
+         if (w == 1) {
+-            ((uint16_t*)out)[0] = p[index[0] * 4];
++            ((uint16_t*)out)[0] = LE16(p[index[0] * 4]);
+             return 1;
+         }
+         /* a block's texels in the codebook: (0, 0), (0, 1), (1, 0), (1, 1) */
+@@ -205,17 +211,19 @@ static int unpack_level(int kind, int w, int h, const void* data, void* out) {
+             uint16_t* o = (uint16_t*)out + y * w;
+             for (x = 0; x < w; x += 2) {
+                 const uint16_t* c = p + row[col[x / 2]] * 4;
+-                o[x] = c[0];
+-                o[x + 1] = c[2];
+-                o[x + w] = c[1];
+-                o[x + w + 1] = c[3];
++                o[x] = LE16(c[0]);
++                o[x + 1] = LE16(c[2]);
++                o[x + w] = LE16(c[1]);
++                o[x + w + 1] = LE16(c[3]);
+             }
+         }
+         return 1;
+     }
+     case KM_RECTANGLE:
+     case KM_STRIDE:
+-        big_copy(out, p, (size_t)w * h * 2);
++        for (y = 0; y < w * h; y++) {
++            ((uint16_t*)out)[y] = LE16(p[y]);
++        }
+         return 1;
+     default:
+         return 0;
+@@ -1057,7 +1065,12 @@ void nlSetPaletteData(int no, const uint16_t* colours, int n) {
+     if (n > 1024 - no) {
+         n = 1024 - no;
+     }
+-    memcpy(&pal_work[no], colours, (size_t)n * 2);
++    {
++        int i;
++        for (i = 0; i < n; i++) {
++            pal_work[no + i] = LE16(colours[i]);
++        }
++    }
+     pal_dirty = 1;
+ }
+ 
