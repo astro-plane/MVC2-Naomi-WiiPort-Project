@@ -280,8 +280,8 @@ int main(int argc, char** argv) {
         while (!quit_req) {
             read_input();
             naomi_run_frame();
-            if (++n % 300 == 0) {
-                host_log("heartbeat: game frame %u, presented %u, %u ms", n, presented, (unsigned)ticks_to_millisecs(gettime() - t0));
+            if (++n % 15 == 0 || n < 5) {
+                host_log("heartbeat: loop %u, presented %u, %u ms", n, presented, (unsigned)ticks_to_millisecs(gettime() - t0));
             }
         }
     }
