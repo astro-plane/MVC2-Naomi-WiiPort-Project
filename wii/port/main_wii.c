@@ -113,6 +113,70 @@ static void show_log_tail(int lines) {
     printf("\n--- mvc2.log ---\n%s", *p == '\n' ? p + 1 : p);
 }
 
+
+/* the log's last lines drawn over the picture (the SD log stops being written after the game's first big loads):
+   libogc's own console font, 8x16, the top bit the left pixel; "overlay=off" in mvc2.cfg turns it off */
+extern const unsigned char console_font_8x16[] __attribute__((weak));
+static int overlay_on = 1;
+static unsigned loop_count;
+
+static void draw_text(uint32_t* f, int row, const char* t, size_t n) {
+    size_t i;
+    int y, x;
+    for (y = 0; y < 16; y++) {
+        uint32_t* p = f + (size_t)(row * 16 + y) * RD_WIDTH;
+        for (x = 0; x < 80 * 8; x++) {
+            p[x] = 0xFF000040u;
+        }
+        for (i = 0; i < n && i < 80; i++) {
+            unsigned char bits = console_font_8x16[(unsigned char)t[i] * 16 + y];
+            for (x = 0; x < 8; x++) {
+                if (bits & (0x80 >> x)) {
+                    p[i * 8 + x] = 0xFFFFFFFFu;
+                }
+            }
+        }
+    }
+}
+
+static void draw_overlay(uint32_t* f) {
+    char head[96];
+    const char* end = ring + ring_n;
+    const char* start[8];
+    int nl = 0, i;
+    const char* p = end;
+    if (!overlay_on || console_font_8x16 == NULL) {
+        return;
+    }
+    snprintf(head, sizeof head, "loop %u  presented %u", loop_count, presented);
+    draw_text(f, 0, head, strlen(head));
+    /* the last 8 lines, oldest first */
+    if (p > ring && p[-1] == '\n') {
+        p--;
+    }
+    while (p > ring && nl < 8) {
+        const char* q = p;
+        while (q > ring && q[-1] != '\n') {
+            q--;
+        }
+        start[nl++] = q;
+        end = p;
+        p = q > ring ? q - 1 : ring;
+        (void)end;
+        if (q == ring) {
+            break;
+        }
+    }
+    for (i = 0; i < nl; i++) {
+        const char* a = start[nl - 1 - i];
+        const char* b = a;
+        while (b < ring + ring_n && *b != '\n') {
+            b++;
+        }
+        draw_text(f, 1 + i, a, (size_t)(b - a));
+    }
+}
+
 void wii_stop(const char* title, const char* what, unsigned long n) {
     host_log("%s: %s (%lu)", title, what, n);
     printf("\n%s: %s (%lu)\n", title, what, n);
@@ -181,6 +245,7 @@ void host_present(void) {
         return;
     }
     rd_end_frame(frame, RD_WIDTH);
+    draw_overlay(frame);
     to_xfb(frame, xfb[cur], RD_WIDTH, RD_HEIGHT, rmode->fbWidth / 2);
     DCFlushRange(xfb[cur], VIDEO_GetFrameBufferSize(rmode));
     VIDEO_SetNextFramebuffer(xfb[cur]);
@@ -294,6 +359,7 @@ int main(int argc, char** argv) {
         unsigned n = 0;
         u64 t0 = gettime();
         while (!quit_req) {
+            loop_count = n;
             read_input();
             naomi_run_frame();
             if (n == 600 || n == 1500) {
