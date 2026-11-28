@@ -244,6 +244,9 @@ void host_present(void) {
         host_stub_report();
     }
     read_input();                   /* also while the game waits inside one frame */
+#ifdef WII_SOUND
+    wii_audio_frame();              /* the sound of this game frame: made, and queued for the audio interface */
+#endif
     if (rd_discard) {
         rd_begin_frame();
         return;
@@ -384,6 +387,9 @@ int main(int argc, char** argv) {
         wii_stop("Memory", "the game's RAM could not be mapped at 0x0C000000", 0);
     }
     host_divzero_install();
+#ifdef WII_SOUND
+    wii_audio_open();
+#endif
     if (!pick_game(1, args)) {
         printf("%s\n", pick_message());
         wait_home();

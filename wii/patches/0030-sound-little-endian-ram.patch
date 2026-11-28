@@ -1,0 +1,233 @@
+diff --git a/ports/port/snd/aica.c b/ports/port/snd/aica.c
+--- a/ports/port/snd/aica.c
++++ b/ports/port/snd/aica.c
+@@ -1627,7 +1627,7 @@
+     addr &= 0x00FFFFFFu;
+     if (addr >= 0x800000u) {
+         uint32_t v;
+-        memcpy(&v, ram + ((addr - 0x800000u) & aica_ram_mask & ~3u), 4);
++        v = SND_LD32(ram + ((addr - 0x800000u) & aica_ram_mask & ~3u));
+         return v;
+     }
+     if ((addr & 0xFF8000u) == 0x700000u) {
+@@ -1639,7 +1639,7 @@
+ void aica_sh4_write32(uint32_t addr, uint32_t v) {
+     addr &= 0x00FFFFFFu;
+     if (addr >= 0x800000u) {
+-        memcpy(ram + ((addr - 0x800000u) & aica_ram_mask & ~3u), &v, 4);
++        SND_ST32(ram + ((addr - 0x800000u) & aica_ram_mask & ~3u), v);
+         arm7_code_written((addr - 0x800000u) & aica_ram_mask & ~3u, 4);
+     } else if ((addr & 0xFF8000u) == 0x700000u) {
+         write_reg16(addr & 0x7FFF, v, 0xFFFF);
+diff --git a/ports/port/snd/arm7.c b/ports/port/snd/arm7.c
+--- a/ports/port/snd/arm7.c
++++ b/ports/port/snd/arm7.c
+@@ -224,7 +224,7 @@
+ static inline uint32_t rd32(uint32_t a) {
+     uint32_t v;
+     if ((a & 0xFF800000u) == 0) {
+-        memcpy(&v, aica_ram + (a & aica_ram_mask & ~3u), 4);
++        v = SND_LD32(aica_ram + (a & aica_ram_mask & ~3u));
+         return v;
+     }
+     CHK_IO();
+@@ -242,7 +242,7 @@
+ static inline uint32_t rd16(uint32_t a) {
+     uint16_t v;
+     if ((a & 0xFF800000u) == 0) {
+-        memcpy(&v, aica_ram + (a & aica_ram_mask & ~1u), 2);
++        v = SND_LD16(aica_ram + (a & aica_ram_mask & ~1u));
+         return v;
+     }
+     CHK_IO();
+@@ -252,7 +252,7 @@
+ static inline void wr32(uint32_t a, uint32_t v) {
+     if ((a & 0xFF800000u) == 0) {
+         CHK_SAVE(a & aica_ram_mask & ~3u, 4);
+-        memcpy(aica_ram + (a & aica_ram_mask & ~3u), &v, 4);
++        SND_ST32(aica_ram + (a & aica_ram_mask & ~3u), v);
+         code_written(a);
+         return;
+     }
+@@ -264,7 +264,7 @@
+     uint16_t h = (uint16_t)v;
+     if ((a & 0xFF800000u) == 0) {
+         CHK_SAVE(a & aica_ram_mask & ~1u, 2);
+-        memcpy(aica_ram + (a & aica_ram_mask & ~1u), &h, 2);
++        SND_ST16(aica_ram + (a & aica_ram_mask & ~1u), h);
+         code_written(a);
+         return;
+     }
+@@ -967,7 +967,7 @@
+     chk_io = chk_n = 0;
+     for (;;) {
+         uint32_t op;
+-        memcpy(&op, aica_ram + p, 4);
++        op = SND_LD32(aica_ram + p);
+         d += arm7_jit_step(op, p);
+         if (chk_io || event || !arm7_jit2_goes_on(p, r[15])) {
+             break;
+@@ -1152,7 +1152,7 @@
+
+ static uint32_t word_at(uint32_t a) {
+     uint32_t v;
+-    memcpy(&v, aica_ram + a, 4);
++    v = SND_LD32(aica_ram + a);
+     return v;
+ }
+
+diff --git a/ports/port/snd/arm7_run.h b/ports/port/snd/arm7_run.h
+--- a/ports/port/snd/arm7_run.h
++++ b/ports/port/snd/arm7_run.h
+@@ -78,7 +78,7 @@
+                 op = d->op;             /* a write to the word would have dropped it */
+                 goto decoded;
+             }
+-            memcpy(&op, ram + pc, 4);
++            op = SND_LD32(ram + pc);
+             if (d->go == NULL || d->op != op) {
+                 int32_t v = 0;
+                 int k = decode(op, &v), i;
+@@ -108,7 +108,7 @@
+             goto *e->go;
+         }
+         if ((pc & 0xFF800000u) == 0) {
+-            memcpy(&op, ram + (pc & code_mask), 4);
++            op = SND_LD32(ram + (pc & code_mask));
+         } else {
+             op = aica_arm_read32(pc & ~3u);
+         }
+@@ -231,8 +231,8 @@
+         r[RN] -= 4;
+         if (fast_on && direct && !event && done + 3 + 1 < cycles) {   /* the driver's call: stmfd sp!,{pc}; nop; b */
+             uint32_t nop, b;
+-            memcpy(&nop, ram + pc + 4, 4);
+-            memcpy(&b, ram + pc + 8, 4);
++            nop = SND_LD32(ram + pc + 4);
++            b = SND_LD32(ram + pc + 8);
+             if (nop == 0xE1A00000u && (b & 0xFF000000u) == 0xEA000000u) {
+                 NEXT(3 + 1 + 3, b_to(b, pc + 8));
+             }
+diff --git a/ports/port/snd/snd_drv.c b/ports/port/snd/snd_drv.c
+--- a/ports/port/snd/snd_drv.c
++++ b/ports/port/snd/snd_drv.c
+@@ -58,7 +58,7 @@
+
+ static uint32_t rd32(uint32_t a) {
+     uint32_t v;
+-    memcpy(&v, aica_ram + (a & aica_ram_mask), 4);
++    v = SND_LD32(aica_ram + (a & aica_ram_mask));
+     return v;
+ }
+
+@@ -123,7 +123,7 @@
+         note_old(a, 4);
+     }
+     watched(a, 4);
+-    memcpy(aica_ram + (a & aica_ram_mask), &v, 4);
++    SND_ST32(aica_ram + (a & aica_ram_mask), v);
+ }
+
+ static void wr8(uint32_t a, uint32_t v) {
+@@ -137,13 +137,13 @@
+ /* the ARM's ldr: a word from anywhere, turned as the CPU turns an unaligned one */
+ static uint32_t arm_ld32(uint32_t a) {
+     uint32_t v, r = (a & 3) * 8;
+-    memcpy(&v, aica_ram + (a & ~3u & aica_ram_mask), 4);
++    v = SND_LD32(aica_ram + (a & ~3u & aica_ram_mask));
+     return r ? v >> r | v << (32 - r) : v;
+ }
+
+ static uint32_t rd16(uint32_t a) {
+     uint16_t v;
+-    memcpy(&v, aica_ram + (a & aica_ram_mask), 2);
++    v = SND_LD16(aica_ram + (a & aica_ram_mask));
+     return v;
+ }
+
+diff --git a/ports/port/snd/snd_nl.c b/ports/port/snd/snd_nl.c
+--- a/ports/port/snd/snd_nl.c
++++ b/ports/port/snd/snd_nl.c
+@@ -102,12 +102,12 @@
+
+ static uint32_t mb(uint32_t off) {
+     uint32_t v;
+-    memcpy(&v, aica_ram + off, 4);
++    v = SND_LD32(aica_ram + off);
+     return v;
+ }
+
+ static void mb_set(uint32_t off, uint32_t v) {
+-    memcpy(aica_ram + off, &v, 4);
++    SND_ST32(aica_ram + off, v);
+     arm7_code_written(off, 4);
+ }
+
+@@ -225,7 +225,7 @@
+     const uint8_t* d = driver;
+     uint32_t size, i, v;
+     SND_CALL();
+-    memcpy(&v, d + 0xC4, 4);
++    v = SND_LD32(d + 0xC4);
+     if (v < SND_DRIVER_MIN) {
+         return -1;
+     }
+@@ -233,7 +233,7 @@
+         return -2;
+     }
+     ram_size = mode ? 0x800000 : 0x200000;
+-    memcpy(&size, d + 0x54, 4);
++    size = SND_LD32(d + 0x54);
+     if (!aica_init(mode != 0)) {
+         host_log("sound: no memory for the sound RAM");
+         return -1;
+@@ -294,9 +294,9 @@
+         stream[i].playing = 0;
+         stream[i].buf[0] = stream[i].buf[1] = 0xFFFFFFFFu;
+     }
+-    memcpy(&v, d + 0x84, 4);
++    v = SND_LD32(d + 0x84);
+     base = NLSND_RAM + v;
+-    memcpy(&v, d + 0x80, 4);
++    v = SND_LD32(d + 0x80);
+     stream_start = 0x10 + v;
+     ring = MB_RING;
+     used = 0;
+@@ -325,7 +325,7 @@
+     if (slot[port].id != -1) {
+         return -3;
+     }
+-    memcpy(&size, pack + 8, 4);
++    size = SND_LD32(pack + 8);
+     if (size + used > (int32_t)mem_size) {
+         return -4;
+     }
+@@ -369,8 +369,8 @@
+     if ((error = pack_check(p, port)) != 0) {
+         return error;
+     }
+-    memcpy(&id, p + 4, 4);
+-    memcpy(&size, p + 8, 4);
++    id = SND_LD32(p + 4);
++    size = SND_LD32(p + 8);
+     start = pack_place(port, id, size, &after);
+     if (!snd_enabled()) {
+         return 0;
+@@ -587,7 +587,7 @@
+     }
+     memcpy(aica_ram + stream[s].box + 0x20, h, 64);
+     arm7_code_written(stream[s].box + 0x20, 64);
+-    memcpy(&freq, h + 0x2A, 2);
++    freq = SND_LD16(h + 0x2A);
+     stream[s].freq = freq;
+     switch ((int8_t)h[8]) {
+     case 0: stream[s].bits = 16; break;
+@@ -687,7 +687,7 @@
+
+ void nlsndStreamSetHdOctFns(void* hd, int16_t oct, uint16_t fns) {
+     uint16_t v = (uint16_t)(oct << 11 | fns);
+-    memcpy((uint8_t*)hd + 0x22, &v, 2);
++    SND_ST16((uint8_t*)hd + 0x22, v);
+ }
+
+ void nlsndStreamSetHdChs(void* hd, int16_t chs) {
