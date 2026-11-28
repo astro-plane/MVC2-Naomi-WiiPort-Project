@@ -181,7 +181,7 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
     {
         static int nlog;
         /* an odd size, a mip chain, or a corner-only square is where a conversion could go wrong: log the first of each */
-        if (nlog < 120 && ((w & 7) || (h & 3) || levels || src->corner || w > 512 || h > 512)) {
+        if (nlog < 300) {
             nlog++;
             host_log("rd_gx: tex %p %dx%d fmt %d levels %d/%d corner %d serial %u", (const void*)src, w, h, src->format, levels, src->levels, src->corner,
                      (unsigned)src->serial);
