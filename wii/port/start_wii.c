@@ -272,6 +272,18 @@ static void seek_test(void) {
         size_t n = r == 0 ? fread(b, 1, sizeof b, f) : 0;
         host_log("seek test: %lld: seek %d, read %d, tell %lld", offs[i], r, (int)n, (long long)ftello(f));
     }
+    {
+        long long lo = 0x10000000LL, hi = 0x30000000LL;   /* reads work at lo, fail at hi */
+        unsigned char b[16];
+        while (hi - lo > 4096) {
+            long long mid = (lo + hi) / 2;
+            fseeko(f, (off_t)mid, SEEK_SET);
+            if (fread(b, 1, sizeof b, f) == sizeof b) lo = mid; else hi = mid;
+        }
+        host_log("seek test: reads stop between %lld and %lld (0x%llx)", lo, hi, hi);
+        fseeko(f, 0, SEEK_END);
+        host_log("seek test: end at %lld", (long long)ftello(f));
+    }
     fclose(f);
 }
 
