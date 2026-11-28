@@ -1,0 +1,14 @@
+diff --git a/ports/port/dc/dc_vmu.c b/ports/port/dc/dc_vmu.c
+index f1c649b..f8bd225 100644
+--- a/ports/port/dc/dc_vmu.c
++++ b/ports/port/dc/dc_vmu.c
+@@ -259,6 +259,9 @@ static int file_block(const Uint8* e, int n) {
+ }
+ 
+ static void tell(int drive, int op, int status) {
++#ifdef WII_BE
++    host_log("vmu: op %d drive %d -> %d", op, drive, status);
++#endif
+     if (ndone < (int)(sizeof done / sizeof done[0])) {
+         done[ndone].drive = drive;
+         done[ndone].op = op;

@@ -220,7 +220,8 @@ static void read_input(void) {
     if (wp & (WPAD_CLASSIC_BUTTON_FULL_L | WPAD_CLASSIC_BUTTON_ZL)) bits |= JVS_B6;
     if (wp & WPAD_CLASSIC_BUTTON_PLUS) bits |= JVS_START;
     if ((wp & WPAD_CLASSIC_BUTTON_MINUS) && !(last_wp & WPAD_CLASSIC_BUTTON_MINUS)) coin = 1;
-    if (wp & WPAD_CLASSIC_BUTTON_HOME) quit_req = 1;
+    if ((wp & WPAD_CLASSIC_BUTTON_HOME) ||
+        ((wp & (WPAD_CLASSIC_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_MINUS)) == (WPAD_CLASSIC_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_MINUS))) quit_req = 1;
     /* a coin: Z, or the remote's - and + together are buttons, so HOME... : Z only on the pad, the remote's 1+2 */
     if ((pad & PAD_TRIGGER_Z) && !(last_pad & PAD_TRIGGER_Z)) coin = 1;
     if ((wp & WPAD_BUTTON_1) && (wp & WPAD_BUTTON_2) && !((last_wp & WPAD_BUTTON_1) && (last_wp & WPAD_BUTTON_2))) coin = 1;
