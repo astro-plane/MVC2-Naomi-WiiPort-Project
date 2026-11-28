@@ -1,0 +1,47 @@
+diff --git a/src/em_ck.c b/src/em_ck.c
+index f36f5cf..dc3478f 100644
+--- a/src/em_ck.c
++++ b/src/em_ck.c
+@@ -298,6 +298,7 @@ int em_area_ck( PLAYER_WORK *pl_w, CPU_PRM *area )
+ 	PLAYER_WORK *em ;
+ 	HIT_BOX *tbl ;
+ 	Sint16 box[4], *p ;
++	Sint16 fbx[6] ;
+ 	int i ;
+ 
+ 	box[0] = area[0].l ;
+@@ -306,8 +307,13 @@ int em_area_ck( PLAYER_WORK *pl_w, CPU_PRM *area )
+ 	box[3] = ( pl_w->disp_dir & 2 ) ? -area[3].l : area[3].l ;
+ 	em = pl_w->target_w ;
+ 	tbl = em->hit_box_tbl ;
++#ifdef WII_BE
++	{ FRAME_BOX *fb = em->frame_box ; fbx[0] = fb->atck_box ; fbx[1] = fb->atck_box2 ; fbx[2] = fb->body_box0 ; fbx[3] = fb->body_box1 ; fbx[4] = fb->body_box2 ; fbx[5] = fb->body_box3 ; }
++	p = &fbx[2] ;
++#else
+ 	p = &em->frame_box->atck_box ;
+ 	p += 2 ;	/* past the two attack boxes */
++#endif
+ 	for( i = 0 ; i < 4 ; i ++, p ++ ){
+ 		if( !AREA_NO( *p ) ) continue ;
+ 		if( !area_x_ck( pl_w, em, &box[0], &tbl[AREA_NO( *p )] ) ) continue ;
+@@ -326,6 +332,7 @@ int em_atck_area_ck( PLAYER_WORK *pl_w, CPU_PRM *area )
+ 	PLAYER_WORK *ew ;
+ 	HIT_BOX *tbl ;
+ 	Sint16 box[4], *p ;
++	Sint16 fbx[6] ;
+ 	int i, j, num ;
+ 
+ 	box[0] = area[0].l ;
+@@ -336,7 +343,12 @@ int em_atck_area_ck( PLAYER_WORK *pl_w, CPU_PRM *area )
+ 	for( i = 0 ; i < num ; i ++ ){
+ 		ew = hit_work_w[pl_w->pl_no ^ 1][i] ;
+ 		tbl = ew->hit_box_tbl ;
++#ifdef WII_BE
++		fbx[0] = ew->frame_box->atck_box ; fbx[1] = ew->frame_box->atck_box2 ;
++		p = &fbx[0] ;
++#else
+ 		p = &ew->frame_box->atck_box ;
++#endif
+ 		if( ew->work_kind != W_PL && ew->work_kind != W_SHL && ew->work_kind != W_PLS ) continue ;
+ 		for( j = 0 ; j < 2 ; j ++, p ++ ){
+ 			if( !AREA_NO( *p ) ) continue ;
