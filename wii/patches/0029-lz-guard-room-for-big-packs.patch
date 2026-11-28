@@ -1,0 +1,12 @@
+diff --git a/src/pl_char.c b/src/pl_char.c
+--- a/src/pl_char.c
++++ b/src/pl_char.c
+@@ -442,7 +442,7 @@
+ 	for( ;; ){
+ #ifdef WII_BE
+ 		/* a real picture is a few 64 KB at most: anything more is a bad pointer, and stops here */
+-		if( dst - dst0 > 0x80000 || src - src0 > 0x80000 ){
++		if( dst - dst0 > 0x300000 || src - src0 > 0x300000 ){
+ 			host_log( "lz_unpack16 ran away: src %p dst %p (now %p %p)", src0, dst0, src, dst ) ;
+ 			host_log( "  src head %04x %04x %04x %04x %04x %04x %04x %04x ret %p", ( Uint16 )src0[0], ( Uint16 )src0[1], ( Uint16 )src0[2], ( Uint16 )src0[3], ( Uint16 )src0[4], ( Uint16 )src0[5], ( Uint16 )src0[6], ( Uint16 )src0[7], __builtin_return_address( 0 ) ) ;
+ 			return ;
