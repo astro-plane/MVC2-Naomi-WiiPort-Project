@@ -5,6 +5,7 @@
 
 #include <fat.h>
 #include <gccore.h>
+#include <ogc/lwp_watchdog.h>
 #include <malloc.h>
 #include <stdarg.h>
 #include <stdio.h>
