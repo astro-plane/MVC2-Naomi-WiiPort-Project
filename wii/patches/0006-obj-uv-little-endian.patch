@@ -1,0 +1,224 @@
+diff --git a/src/obj_uv.c b/src/obj_uv.c
+index b18385e..178e768 100644
+--- a/src/obj_uv.c
++++ b/src/obj_uv.c
+@@ -3,6 +3,33 @@
+    once, and routines on a model's materials (their count, their headers, their colour). */
+ #include "player.h"
+ 
++/* Model data is little-endian, as the card the console read it from: on the Wii (big-endian) its words are read
++   and written through these, and its material headers are structs of little-endian fields */
++#ifdef WII_BE
++#include <string.h>
++#define LD( p )		( ( Sint32 )__builtin_bswap32( *( Uint32 * )( p ) ) )
++#define ST( p, v )	( *( Uint32 * )( p ) = __builtin_bswap32( ( Uint32 )( v ) ) )
++static Float LDF( int *p )
++{
++	Uint32 w = __builtin_bswap32( *( Uint32 * )p ) ;
++	Float f ;
++	memcpy( &f, &w, 4 ) ;
++	return f ;
++}
++static void STF( int *p, Float f )
++{
++	Uint32 w ;
++	memcpy( &w, &f, 4 ) ;
++	*( Uint32 * )p = __builtin_bswap32( w ) ;
++}
++#pragma scalar_storage_order little-endian
++#else
++#define LD( p )		( *( int * )( p ) )
++#define ST( p, v )	( *( int * )( p ) = ( v ) )
++#define LDF( p )	( *( Float * )( p ) )
++#define STF( p, f )	( *( Float * )( p ) = ( f ) )
++#endif
++
+ /* a model's vertex: where it stands, its normal and where it reads its texture */
+ typedef struct OBJ_VTX {
+ 	VEC3	pos;
+@@ -23,6 +50,10 @@ typedef struct OBJ_MAT {
+ 	Uint8	data[4];	/* 50 */
+ } OBJ_MAT;
+ 
++#ifdef WII_BE
++#pragma scalar_storage_order default
++#endif
++
+ #define OBJ_MAT_NEXT( m )	( ( OBJ_MAT * )( ( m )->data + ( m )->size ) )
+ 
+ static int *uv_src ;		/* the vertex it stands on in the model it reads */
+@@ -57,23 +88,23 @@ int obj_uv_next( void )
+ 	uv_dst = uv_dst_top ;
+ 	for(;;){
+ 		if( uv_in == 0 ){
+-			if( !uv_src[0] ) return -1 ;
+-			if( uv_src[0] < 0 ){
++			if( !LD( uv_src ) ) return -1 ;
++			if( LD( uv_src ) < 0 ){
+ 				uv_src += 20 ;
+ 				uv_dst += 20 ;
+ 			}
+-			if( *uv_src ++ & 0x10 ){
+-				uv_num = *uv_src ;
++			if( LD( uv_src ++ ) & 0x10 ){
++				uv_num = LD( uv_src ) ;
+ 				uv_src ++ ;
+ 			} else {
+-				uv_num = uv_src[0] * 3 ;
++				uv_num = LD( uv_src ) * 3 ;
+ 				uv_src ++ ;
+ 			}
+ 			uv_dst += 2 ;
+ 			uv_in = 1 ;
+ 			uv_cnt = 0 ;
+ 		}
+-		if( uv_src[0] & 1 ){
++		if( LD( uv_src ) & 1 ){
+ 			uv_src_top = uv_src ;
+ 			uv_dst_top = uv_dst ;
+ 			uv_src_top += 8 ;
+@@ -95,60 +126,60 @@ int obj_uv_next( void )
+ /****************************************************************/
+ int obj_uv_pos_get( VEC3 *v )
+ {
+-	*v = ( ( OBJ_VTX * )uv_src )->pos ;
++	v->x = LDF( uv_src ) ; v->y = LDF( uv_src + 1 ) ; v->z = LDF( uv_src + 2 ) ;
+ 	return 0 ;
+ }
+ 
+ /****************************************************************/
+ int obj_uv_nrm_get( VEC3 *v )
+ {
+-	*v = ( ( OBJ_VTX * )uv_src )->nrm ;
++	v->x = LDF( uv_src + 3 ) ; v->y = LDF( uv_src + 4 ) ; v->z = LDF( uv_src + 5 ) ;
+ 	return 0 ;
+ }
+ 
+ /****************************************************************/
+ int obj_uv_get( Float *x, Float *y )
+ {
+-	*x = *( Float * )( uv_src + 6 ) ;
+-	*y = *( Float * )( uv_src + 7 ) ;
++	*x = LDF( uv_src + 6 ) ;
++	*y = LDF( uv_src + 7 ) ;
+ 	return 0 ;
+ }
+ 
+ /****************************************************************/
+ int obj_uv_col_get( Sint32 *col )
+ {
+-	*col = uv_src[4] ;
++	*col = LD( uv_src + 4 ) ;
+ 	return 0 ;
+ }
+ 
+ /****************************************************************/
+ int obj_uv_pos_put( VEC3 *v )
+ {
+-	( ( OBJ_VTX * )uv_dst )->pos = *v ;
+-	uv_dst[0] |= 1 ;
++	STF( uv_dst, v->x ) ; STF( uv_dst + 1, v->y ) ; STF( uv_dst + 2, v->z ) ;
++	ST( uv_dst, LD( uv_dst ) | 1 ) ;
+ 	return 0 ;
+ }
+ 
+ /****************************************************************/
+ int obj_uv_nrm_put( VEC3 *v )
+ {
+-	( ( OBJ_VTX * )uv_dst )->nrm = *v ;
++	STF( uv_dst + 3, v->x ) ; STF( uv_dst + 4, v->y ) ; STF( uv_dst + 5, v->z ) ;
+ 	return 0 ;
+ }
+ 
+ /****************************************************************/
+ int obj_uv_put( Float *x, Float *y )
+ {
+-	*( Float * )( uv_dst + 6 ) = *x ;
+-	*( Float * )( uv_dst + 7 ) = *y ;
+-	uv_dst[7] |= 1 ;
++	STF( uv_dst + 6, *x ) ;
++	STF( uv_dst + 7, *y ) ;
++	ST( uv_dst + 7, LD( uv_dst + 7 ) | 1 ) ;
+ 	return 0 ;
+ }
+ 
+ /****************************************************************/
+ int obj_uv_col_put( Uint32 *col )
+ {
+-	uv_dst[4] = *col ;
++	ST( uv_dst + 4, *col ) ;
+ 	return 0 ;
+ }
+ 
+@@ -157,7 +188,7 @@ void obj_uv_clear( int *obj )
+ {
+ 	OBJ_MAT *mat, *next ;
+ 
+-	if( obj[0] >= 0 && obj[6] ){
++	if( LD( obj ) >= 0 && LD( obj + 6 ) ){
+ 		next = ( OBJ_MAT * )&obj[6] ;
+ 		for( ;; ){
+ 			mat = next ;
+@@ -186,7 +217,7 @@ void obj_blend_set( int *obj, Sint32 src, Sint32 dst )
+ 	OBJ_MAT *mat ;
+ 	int ctrl ;
+ 
+-	if( obj[0] >= 0 && obj[6] ){
++	if( LD( obj ) >= 0 && LD( obj + 6 ) ){
+ 		obj += 6 ;
+ 		do {
+ 			mat = ( OBJ_MAT * )obj ;
+@@ -196,7 +227,7 @@ void obj_blend_set( int *obj, Sint32 src, Sint32 dst )
+ 				mat->tsp |= ( src << 29 ) + ( dst << 26 ) ;
+ 			}
+ 			obj = ( int * )( ( int )obj + mat->size ) ;
+-			ctrl = *obj ;
++			ctrl = LD( obj ) ;
+ 		} while( ctrl ) ;
+ 	}
+ }
+@@ -209,7 +240,7 @@ void obj_mat_count( int *obj, Sint32 *num )
+ 	OBJ_MAT *mat ;
+ 	int ctrl ;
+ 
+-	if( obj[0] >= 0 && obj[6] ){
++	if( LD( obj ) >= 0 && LD( obj + 6 ) ){
+ 		obj += 6 ;
+ 		*num = 0 ;
+ 		for( ;; ){
+@@ -217,7 +248,7 @@ void obj_mat_count( int *obj, Sint32 *num )
+ 			obj = ( int * )mat->data ;
+ 			( *num ) ++ ;
+ 			obj = ( int * )( ( int )obj + mat->size ) ;
+-			ctrl = *obj ;
++			ctrl = LD( obj ) ;
+ 			if( !ctrl ) break ;
+ 		}
+ 	}
+@@ -232,7 +263,7 @@ void obj_mat_save( int *obj, Sint32 *buf )
+ 	OBJ_MAT *mat, *next ;
+ 	Uint32 ctrl ;
+ 
+-	if( obj[0] >= 0 && obj[6] ){
++	if( LD( obj ) >= 0 && LD( obj + 6 ) ){
+ 		next = ( OBJ_MAT * )&obj[6] ;
+ 		for( ;; ){
+ 			mat = next ;
+@@ -254,7 +285,7 @@ void obj_mat_load( int *obj, Sint32 *buf )
+ 	OBJ_MAT *mat, *next ;
+ 	Uint32 ctrl ;
+ 
+-	if( obj[0] >= 0 && obj[6] ){
++	if( LD( obj ) >= 0 && LD( obj + 6 ) ){
+ 		next = ( OBJ_MAT * )&obj[6] ;
+ 		for( ;; ){
+ 			mat = next ;
+@@ -278,7 +309,7 @@ void obj_argb_set( int *obj, Float a, Float r, Float g, Float b )
+ {
+ 	OBJ_MAT *mat, *next ;
+ 
+-	if( obj[0] >= 0 && obj[6] ){
++	if( LD( obj ) >= 0 && LD( obj + 6 ) ){
+ 		next = ( OBJ_MAT * )&obj[6] ;
+ 		for( ;; ){
+ 			mat = next ;
