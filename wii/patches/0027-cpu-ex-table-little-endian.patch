@@ -1,0 +1,15 @@
+--- a/src/em_play.c	2026-11-28 13:58:02.598877781 -0700
++++ b/src/em_play.c	2026-11-28 13:58:02.499635503 -0700
+@@ -456,7 +456,12 @@
+ 	switch( pl_w->cpu_routine_2 ){
+ 	case 0 :
+ 		pl_w->cpu_routine_2 ++ ;
++		#ifdef WII_BE
++		/* the character's data words are little-endian */
++		pl_w->cpu_ex_sc.adrs = ( Uint8 * )pl_w->cpu_ex_adrs + ( Sint32 )__builtin_bswap32( ( Uint32 )pl_w->cpu_ex_adrs[pl_w->cpu_ex_sc.no] ) ;
++#else
+ 		pl_w->cpu_ex_sc.adrs = ( Uint8 * )pl_w->cpu_ex_adrs + pl_w->cpu_ex_adrs[pl_w->cpu_ex_sc.no] ;
++#endif
+ 		pl_w->cpu_ex_sc.ofs = 0 ;
+ 		pl_w->cpu_ex_sc.cmd_cnt = 0 ;
+ 	case 1 :
