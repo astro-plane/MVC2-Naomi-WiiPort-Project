@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <wiiuse/wpad.h>
 
 #include "naomi_host.h"
@@ -85,6 +86,7 @@ void host_log(const char* fmt, ...) {
     if (log_file != NULL) {
         fwrite(line, 1, (size_t)n, log_file);
         fflush(log_file);
+        fsync(fileno(log_file));        /* libfat keeps a file's size in memory until a sync or close */
     }
 }
 
