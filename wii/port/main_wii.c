@@ -85,14 +85,21 @@ void host_log(const char* fmt, ...) {
     line[n++] = '\n';
     ring_add(line, (size_t)n);
     if (log_file != NULL) {
-        fwrite(line, 1, (size_t)n, log_file);
-        fflush(log_file);
-        fsync(fileno(log_file));        /* libfat keeps a file's size in memory until a sync or close */
+        /* opened and closed for every line: libfat records the size at close, and a long-open handle went stale */
+        FILE* f = fopen(WII_HOME "/mvc2.log", "a");
+        if (f != NULL) {
+            fwrite(line, 1, (size_t)n, f);
+            fclose(f);
+        }
     }
 }
 
 static void log_start(void) {
-    log_file = fopen(WII_HOME "/mvc2.log", "w");
+    log_file = fopen(WII_HOME "/mvc2.log", "w");      /* truncated; each line is then appended by host_log */
+    if (log_file != NULL) {
+        fclose(log_file);
+        log_file = (FILE*)1;                          /* only "the log is on" */
+    }
 }
 
 static void show_log_tail(int lines) {
