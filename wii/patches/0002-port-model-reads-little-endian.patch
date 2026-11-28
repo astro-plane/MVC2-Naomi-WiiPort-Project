@@ -1,0 +1,115 @@
+diff --git a/ports/port/nl/nl_obj.c b/ports/port/nl/nl_obj.c
+index 50b9f1e..0b88168 100644
+--- a/ports/port/nl/nl_obj.c
++++ b/ports/port/nl/nl_obj.c
+@@ -74,18 +74,32 @@ static uint32_t cache_group;
+ static int ncache;
+ 
+ /* the SH-4's data is word aligned */
++#ifdef WII_BE
++#define LE32(w) __builtin_bswap32(w)    /* the model files are little-endian, the Wii is not */
++#else
++#define LE32(w) (w)
++#endif
+ static uint32_t word(const uint8_t* p) {
+     uint32_t w;
+     memcpy(&w, __builtin_assume_aligned(p, 4), 4);
+-    return w;
++    return LE32(w);
+ }
+ 
+ static float flt(const uint8_t* p) {
++    uint32_t w = word(p);
+     float f;
+-    memcpy(&f, __builtin_assume_aligned(p, 4), 4);
++    memcpy(&f, &w, 4);
+     return f;
+ }
+ 
++static void put_word(uint8_t* p, uint32_t w) {
++    w = LE32(w);
++    memcpy(p, &w, 4);
++}
++
++/* the first words of a model, which the game reads as ints */
++#define OBJW(obj, i) ((int32_t)word((const uint8_t*)(obj) + 4 * (i)))
++
+ #ifdef __PSP__
+ /* d = a x b, 4x4 by rows, on the VFPU: element (r, c) in column c, row r of a VFPU matrix, which vmmul multiplies as
+    written. Its sums round as the VFPU's do, which only the drawing sees */
+@@ -1014,7 +1028,8 @@ static int gpu_group(const uint8_t* p, const GROUP* g) {
+ static void draw(const int* obj, const float* model, const float* toscreen, float trnsl, float scale_factor) {
+     float scale = fabsf(scale_factor);
+     const uint8_t* p = (const uint8_t*)obj + 24;
+-    uint32_t limit = word(nl_objput_param + 0x0c);
++    uint32_t limit;
++    memcpy(&limit, nl_objput_param + 0x0c, 4);   /* the game's own, native */
+     GROUP g;
+     XFORM x;    /* g.xf, where the strips' stores can't reach it */
+     mul(g.xf.m, model, toscreen);
+@@ -1052,7 +1067,7 @@ static void draw(const int* obj, const float* model, const float* toscreen, floa
+         if (obj_log) {
+             host_log("  group pcw %08X isp %08X tsp %08X tcw %08X tex %d mode %d", pcw, isp, tsp, tcw, texno, mode);
+         }
+-        g.xf.lit = mode >= 0 && !(obj[1] & 2);
++        g.xf.lit = mode >= 0 && !(OBJW(obj, 1) & 2);
+         g.xf.vtxcol = mode == -3;
+         g.xf.ambient = flt(p + 40) * global_ambience;
+         for (k = 0; k < 4; k++) {
+@@ -1109,7 +1124,7 @@ static __attribute__((section(".text.nlhot"))) void put(const int* obj, float tr
+     float to_screen[16], zneg, scale_factor;
+     static int logged;
+ 
+-    if (obj == NULL || (obj[0] != 0 && obj[0] != 1)) {
++    if (obj == NULL || (OBJW(obj, 0) != 0 && OBJW(obj, 0) != 1)) {
+         return;
+     }
+     scale_factor = nl_take_scale_factor();
+@@ -1164,7 +1179,7 @@ __attribute__((section(".text.nlhot"))) void nlObjPutUseViewMatrixTrnsl(int* obj
+ void nlObjPutCheapEnvMap(int* obj) {
+     const float* m = nl_xmtrx();
+     uint8_t* p;
+-    if (obj == NULL || obj[0] < 0) {
++    if (obj == NULL || OBJW(obj, 0) < 0) {
+         return;
+     }
+     for (p = (uint8_t*)obj + 24; word(p) != 0; p += 80 + word(p + 76)) {
+@@ -1180,7 +1195,7 @@ void nlObjPutCheapEnvMap(int* obj) {
+             while (n-- > 0) {
+                 if (word(prim) & 1) {
+                     float nx, ny, nz, u, v, scale = mode < -2 ? 1.0f / 256.0f : 0.5f;
+-                    uint32_t vw;
++                    uint32_t vw, uw;
+                     if (mode < -2) {
+                         nz = (int8_t)prim[12], ny = (int8_t)prim[13], nx = (int8_t)prim[14];
+                     } else {
+@@ -1190,8 +1205,9 @@ void nlObjPutCheapEnvMap(int* obj) {
+                     v = 0.5f + scale * (m[1] * nx + m[5] * ny + m[9] * nz);
+                     memcpy(&vw, &v, 4);
+                     vw = (vw & ~1u) | (word(prim + 28) & 1);
+-                    memcpy(prim + 24, &u, 4);
+-                    memcpy(prim + 28, &vw, 4);
++                    memcpy(&uw, &u, 4);
++                    put_word(prim + 24, uw);
++                    put_word(prim + 28, vw);
+                     prim += 32;
+                 } else {
+                     prim += 8;
+@@ -1222,7 +1238,7 @@ void nlObjPutInitTexture(void) {
+ /* each group's texture into the common textures from the offset, its index kept in the group's texture word */
+ int nlObjPutLoadTexture(int* obj, const NLthd* thd) {
+     uint8_t* p;
+-    if (obj == NULL || obj[0] < 0) {
++    if (obj == NULL || OBJW(obj, 0) < 0) {
+         return 0;
+     }
+     for (p = (uint8_t*)obj + 24; word(p) != 0; p += 80 + word(p + 76)) {
+@@ -1238,7 +1254,7 @@ int nlObjPutLoadTexture(int* obj, const NLthd* thd) {
+         if ((tcw >> 27 & 7) == 5 || (tcw >> 27 & 7) == 6) {
+             tcw = (tcw & 0xF81FFFFF) | (word(p + 60) & 63) << 21;
+         }
+-        memcpy(p + 12, &tcw, 4);
++        put_word(p + 12, tcw);
+     }
+     return 0;
+ }
