@@ -2,27 +2,26 @@ diff --git a/src/obj_uv.c b/src/obj_uv.c
 index b18385e..178e768 100644
 --- a/src/obj_uv.c
 +++ b/src/obj_uv.c
-@@ -3,6 +3,33 @@
+@@ -3,6 +3,32 @@
     once, and routines on a model's materials (their count, their headers, their colour). */
  #include "player.h"
  
 +/* Model data is little-endian, as the card the console read it from: on the Wii (big-endian) its words are read
 +   and written through these, and its material headers are structs of little-endian fields */
 +#ifdef WII_BE
-+#include <string.h>
 +#define LD( p )		( ( Sint32 )__builtin_bswap32( *( Uint32 * )( p ) ) )
 +#define ST( p, v )	( *( Uint32 * )( p ) = __builtin_bswap32( ( Uint32 )( v ) ) )
 +static Float LDF( int *p )
 +{
 +	Uint32 w = __builtin_bswap32( *( Uint32 * )p ) ;
 +	Float f ;
-+	memcpy( &f, &w, 4 ) ;
++	__builtin_memcpy( &f, &w, 4 ) ;
 +	return f ;
 +}
 +static void STF( int *p, Float f )
 +{
 +	Uint32 w ;
-+	memcpy( &w, &f, 4 ) ;
++	__builtin_memcpy( &w, &f, 4 ) ;
 +	*( Uint32 * )p = __builtin_bswap32( w ) ;
 +}
 +#pragma scalar_storage_order little-endian
