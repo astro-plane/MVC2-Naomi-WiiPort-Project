@@ -1,0 +1,26 @@
+diff --git a/ports/port/dc/dc_adx.c b/ports/port/dc/dc_adx.c
+index fd5e1ba..5f79bd6 100644
+--- a/ports/port/dc/dc_adx.c
++++ b/ports/port/dc/dc_adx.c
+@@ -28,7 +28,7 @@
+ #endif
+ 
+ /* the next piece read ahead on the disc's reader */
+-#if defined(__PSP__) || defined(MVC2_MISTER)
++#if defined(__PSP__) || defined(MVC2_MISTER) || defined(MVC2_WII)
+ #define ADX_READ_AHEAD
+ #endif
+ 
+diff --git a/ports/port/dc/dc_image.c b/ports/port/dc/dc_image.c
+index 020ca06..ad4b3d8 100644
+--- a/ports/port/dc/dc_image.c
++++ b/ports/port/dc/dc_image.c
+@@ -775,7 +775,7 @@ static void disc_give(void) {
+ }
+ #define DISC_LOCK() disc_take()
+ #define DISC_UNLOCK() disc_give()
+-#elif defined(__PSP__) || defined(MVC2_MISTER)
++#elif defined(__PSP__) || defined(MVC2_MISTER) || defined(MVC2_WII)
+ void host_disc_lock(int on);    /* psp_reader.c, mister_reader.c */
+ static void disc_lock_init(void) {
+ }
