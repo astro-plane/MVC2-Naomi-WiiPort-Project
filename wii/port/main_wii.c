@@ -6,6 +6,7 @@
 #include <fat.h>
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
+#include <ogc/mutex.h>
 #include <malloc.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -79,6 +80,40 @@ static void ring_add(const char* buf, size_t n) {
     ring[ring_n] = 0;
 }
 
+/* The lines are written by a thread of their own, every half second: a write opened and closed on the game's thread cost
+   a card access (the directory's size updated at each close, and a wait for the music reader's read when it held the
+   card), a hitch each time the heartbeat and the rest were logged. Before that thread exists, and from wii_stop and the
+   end, they go straight to the card. */
+static char pend[16384];
+static size_t pend_n;
+static mutex_t log_mutex;
+static int log_async;
+
+static void log_write(const char* buf, size_t n) {
+    /* opened and closed for every write: libfat records the size at close, and a long-open handle went stale */
+    FILE* f = fopen(WII_HOME "/mvc2.log", "a");
+    if (f != NULL) {
+        fwrite(buf, 1, n, f);
+        fclose(f);
+    }
+}
+
+void host_log_flush(void) {
+    static char out[sizeof pend];
+    size_t n;
+    if (log_file == NULL || !log_async) {
+        return;
+    }
+    LWP_MutexLock(log_mutex);
+    n = pend_n;
+    memcpy(out, pend, n);
+    pend_n = 0;
+    LWP_MutexUnlock(log_mutex);
+    if (n > 0) {
+        log_write(out, n);
+    }
+}
+
 void host_log(const char* fmt, ...) {
     char line[400];
     int n;
@@ -95,17 +130,43 @@ void host_log(const char* fmt, ...) {
     line[n++] = '\n';
     ring_add(line, (size_t)n);
     if (log_file != NULL) {
-        /* opened and closed for every line: libfat records the size at close, and a long-open handle went stale */
-        FILE* f = fopen(WII_HOME "/mvc2.log", "a");
-        if (f != NULL) {
-            fwrite(line, 1, (size_t)n, f);
-            fclose(f);
+        if (!log_async) {
+            log_write(line, (size_t)n);
+        } else {
+            LWP_MutexLock(log_mutex);
+            if (pend_n + (size_t)n <= sizeof pend) {
+                memcpy(pend + pend_n, line, (size_t)n);
+                pend_n += (size_t)n;
+            }
+            LWP_MutexUnlock(log_mutex);
         }
     }
 }
 
+static void* log_main(void* arg) {
+    (void)arg;
+    for (;;) {
+        usleep(500000);
+        host_log_flush();
+    }
+    return NULL;
+}
+
+/* after the log is started: its lines are written from now on by the log thread */
+static void log_thread_start(void) {
+    static lwp_t th;
+    void* stack = memalign(32, 16384);
+    if (log_file == NULL || stack == NULL) {
+        return;
+    }
+    LWP_MutexInit(&log_mutex, true);
+    if (LWP_CreateThread(&th, log_main, NULL, stack, 16384, 20) == 0) {
+        log_async = 1;
+    }
+}
+
 static void log_start(void) {
-    log_file = fopen(WII_HOME "/mvc2.log", "w");      /* truncated; each line is then appended by host_log */
+    log_file = fopen(WII_HOME "/mvc2.log", "w");      /* truncated; each line is then appended */
     if (log_file != NULL) {
         fclose(log_file);
         log_file = (FILE*)1;                          /* only "the log is on" */
@@ -189,6 +250,7 @@ static void draw_overlay(uint32_t* f) {
 
 void wii_stop(const char* title, const char* what, unsigned long n) {
     host_log("%s: %s (%lu)", title, what, n);
+    host_log_flush();
     printf("\n%s: %s (%lu)\n", title, what, n);
     show_log_tail(14);
     printf("\nHOME to exit\n");
@@ -475,6 +537,7 @@ int main(int argc, char** argv) {
     }
     mkdir(WII_HOME, 0777);
     log_start();
+    log_thread_start();
     PPCExcptCurPanicFn = crash_tramp;
     host_log("Wii: video %dx%d, arena2 %p-%p", rmode->fbWidth, rmode->xfbHeight, SYS_GetArena2Lo(), SYS_GetArena2Hi());
     if (!naomi_map_ram()) {
