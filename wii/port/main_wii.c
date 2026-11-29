@@ -406,10 +406,8 @@ static void snap_frame(void) {
 #else
     (void)gx;
 #endif
-    rd_end_frame(frame, RD_WIDTH);
-    snprintf(path, sizeof path, WII_HOME "/snap%02d_soft.bmp", n);
-    bmp_write(path, RD_WIDTH, RD_HEIGHT, soft_row, frame);
-    host_log("snapshot %d: frame %u saved (snap%02d_gx.bmp and snap%02d_soft.bmp)", n, presented, n, n);
+    (void)soft_row;
+    host_log("snapshot %d: frame %u saved (snap%02d_gx.bmp)", n, presented, n);
 }
 
 /* "renderer = soft" in mvc2.cfg: the software renderer (rd_soft.c) instead of GX, to tell the GPU's faults from the game's */
@@ -461,8 +459,8 @@ void host_present(void) {
 #ifdef WII_GX
     if (!use_soft()) {
         rd_gx_present(xfb, 3);     /* shown by the retrace once the GPU is done (rd_gx.c) */
-        /* a snapshot on the button, and by itself every 300 frames from frame 1200, 30 of them (a diagnostic build) */
-        if (snap_req || (presented >= 1200 && presented % 300 == 0 && presented <= 1200 + 300 * 29)) {
+        /* a snapshot on the button (the GX frame only: drawing it again in software disturbed the textures) */
+        if (snap_req) {
             snap_req = 0;
             snap_frame();
         }

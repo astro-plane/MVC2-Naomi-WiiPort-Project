@@ -173,7 +173,26 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
     uint8_t* out;
 
     if (src->texels == NULL || w < 1 || h < 1 || w > 1024 || h > 1024) {
+        static unsigned told;
+        if (told++ < 40) {
+            host_log("rd_gx: texture not made: %dx%d fmt %d texels %p unpack %p (texture %p)", w, h, src->format, src->texels,
+                     (void*)src->unpack, (const void*)src);
+        }
         return 0;
+    }
+    if (src->format != RD_PAL4 && src->format != RD_PAL8 && src->format != RD_RGB565 && src->format != RD_ARGB1555 &&
+        src->format != RD_ARGB4444) {
+        static unsigned told;
+        if (told++ < 40) {
+            host_log("rd_gx: texture of a format not handled: %dx%d fmt %d (texture %p)", w, h, src->format, (const void*)src);
+        }
+    }
+    if (src->corner != 0 || src->unpack != NULL) {
+        static unsigned told;
+        if (told++ < 40) {
+            host_log("rd_gx: texture %dx%d fmt %d drawn from its corner %d / unpack %p: GX draws all of its texels", w, h,
+                     src->format, src->corner, (void*)src->unpack);
+        }
     }
     for (k = 1; k <= src->levels && k <= 10; k++) {
         if (src->mip[k] == NULL) {
