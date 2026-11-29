@@ -1,0 +1,36 @@
+diff --git a/src/s_set02.c b/src/s_set02.c
+index 5346098..3dff02a 100644
+--- a/src/s_set02.c
++++ b/src/s_set02.c
+@@ -10,7 +10,12 @@
+    of them), then the pose each move starts from and ends at (cnt of them), as numbers into a table of values */
+ typedef union SET02_KEY {
+ 	Sint16	w ;
+-	Uint8	cnt ;
++	struct {
++#if defined( __BYTE_ORDER__ ) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++		Uint8	unused ;	/* the high byte comes first: cnt is w's low byte, as on the Dreamcast */
++#endif
++		Uint8	cnt ;
++	} ;
+ } SET02_KEY ;
+ 
+ /* where each work starts: spin_y 0, (1 not used), spin_z 2, rise 3 */
+diff --git a/src/set02_00.c b/src/set02_00.c
+index 884af42..7e170cc 100644
+--- a/src/set02_00.c
++++ b/src/set02_00.c
+@@ -17,7 +17,12 @@ extern void set02_set( PLAYER_WORK *pl_w ) ;
+    of them), then the pose each move starts from and ends at (cnt of them) */
+ typedef union SET02_00_KEY {
+ 	Sint16	w ;
+-	Uint8	cnt ;
++	struct {
++#if defined( __BYTE_ORDER__ ) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++		Uint8	unused ;	/* the high byte comes first: cnt is w's low byte, as on the Dreamcast */
++#endif
++		Uint8	cnt ;
++	} ;
+ } SET02_00_KEY ;
+ 
+ /* part 5 and part 6, which rides on part 5 (part 5's turn is its set-up's, as is the second set's) */
