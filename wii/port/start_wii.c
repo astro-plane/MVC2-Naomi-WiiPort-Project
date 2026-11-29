@@ -74,6 +74,9 @@ static void* mem2_alloc(size_t bytes) {
     return (void*)(b + 1);
 }
 
+/* for blocks that must not come out of the libc heap (the GX texture pool) */
+void* host_mem2_alloc(size_t bytes) { return mem2_alloc(bytes); }
+
 extern void __real_free(void* p);
 void __wrap_free(void* p) {
     uintptr_t a = (uintptr_t)p;

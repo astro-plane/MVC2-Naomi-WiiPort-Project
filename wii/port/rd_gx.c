@@ -50,7 +50,7 @@ typedef struct TEX {
 
 #define NBUCKET 512
 #define TEX_BUDGET (6u * 1024 * 1024)
-extern void* host_try_malloc(size_t bytes);
+extern void* host_mem2_alloc(size_t bytes);
 /* textures live in one pool taken once at start, so a full heap can't starve them; a flush resets it whole */
 static uint8_t* tex_pool;
 static size_t tex_pool_used;
@@ -672,7 +672,7 @@ void rd_gx_init(GXRModeObj* rm) {
     GX_SetCurrentMtx(GX_PNMTX0);
 
     tlut_pool = memalign(32, TLUT_POOL);
-    tex_pool = host_try_malloc(TEX_BUDGET + 32);
+    tex_pool = host_mem2_alloc(TEX_BUDGET + 32);
     tex_pool = (uint8_t*)(((uintptr_t)tex_pool + 31) & ~(uintptr_t)31);
     if (tex_pool == (uint8_t*)(uintptr_t)0x0 + 0 || (uintptr_t)tex_pool < 32) {
         tex_pool = NULL;
