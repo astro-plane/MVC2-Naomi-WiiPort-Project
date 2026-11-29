@@ -1,0 +1,37 @@
+diff --git a/ports/port/nl/nl_tex.c b/ports/port/nl/nl_tex.c
+index be19d9c..40375f9 100644
+--- a/ports/port/nl/nl_tex.c
++++ b/ports/port/nl/nl_tex.c
+@@ -11,6 +11,8 @@
+ #include "frame_log.h"
+ #include "naomi_host.h"
+ #include "nl_port.h"
++
++extern void host_log(const char* fmt, ...);
+ #include "prof.h"
+ 
+ #if defined(__PSP__)
+@@ -794,6 +796,23 @@ static int reload_cached(NL_TEX* t, const uint8_t* src, size_t bytes, size_t dra
+     if (made && cache_texels == NULL && (cache_texels = host_try_calloc(TEXEL_SETS, sizeof *cache_texels)) == NULL) {
+         return 0;
+     }
++    {
++        /* a tile whose source is all zero: say where it is, once for each 4 KB of game RAM */
++        static uint32_t told[64];
++        static unsigned ntold;
++        size_t z;
++        for (z = 0; z < n && src[z] == 0; z++) {
++        }
++        if (z == n && ntold < 64) {
++            uint32_t page = (uint32_t)(uintptr_t)src >> 12, q;
++            for (q = 0; q < ntold && told[q] != page; q++) {
++            }
++            if (q == ntold) {
++                told[ntold++] = page;
++                host_log("tile source all zero: %dx%d type %04X at %p", t->tex.width, t->tex.height, t->type, (const void*)src);
++            }
++        }
++    }
+     h = keyed_hash(src, drawn < n ? drawn : n);
+     if (hash_ok[at] && loaded_hash[at] == h) {
+         return 1;       /* the source it has */
