@@ -715,6 +715,12 @@ static void gx_wait(void) {
     }
 }
 
+/* the GPU done with the frame just sent: its frame buffer (NULL before the first) */
+void* rd_gx_finish(void) {
+    gx_wait();
+    return gx_drawing;
+}
+
 void rd_gx_stop(void* xfb) {
     gx_wait();
     if (gx_hooked) {

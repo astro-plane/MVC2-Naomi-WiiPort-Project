@@ -188,6 +188,7 @@ static void show_log_tail(int lines) {
 /* the log's last lines drawn over the picture (the SD log stops being written after the game's first big loads):
    libogc's own console font, 8x16, the top bit the left pixel; "overlay=off" in mvc2.cfg turns it off */
 extern const unsigned char console_font_8x16[] __attribute__((weak));
+static int snap_req;            /* a snapshot asked for: the next frame saved by both renderers */
 static int overlay_on = 0;      /* ZL+ZR (Classic) or L+R+Z (GC pad) turns it on and off */
 static unsigned loop_count;
 
@@ -337,6 +338,80 @@ static void to_xfb(const uint32_t* src, uint32_t* dst, int w, int h, int dst_wor
 
 static void read_input(void);
 
+/* ---- snapshots: a frame as GX drew it and as the software renderer draws it, as BMP files beside the log ---- */
+static void bmp_write(const char* path, int w, int h, void (*row)(int y, uint8_t* bgr, void* arg), void* arg) {
+    uint8_t hdr[54] = { 'B', 'M' };
+    uint32_t stride = ((uint32_t)w * 3 + 3) & ~3u, size = 54 + stride * (uint32_t)h;
+    uint8_t* line = malloc(stride);
+    FILE* f = fopen(path, "wb");
+    int y;
+    if (f == NULL || line == NULL) {
+        host_log("snapshot: %s could not be written", path);
+        if (f != NULL) fclose(f);
+        free(line);
+        return;
+    }
+#define PUT32(o, v) (hdr[o] = (uint8_t)(v), hdr[o + 1] = (uint8_t)((v) >> 8), hdr[o + 2] = (uint8_t)((v) >> 16), hdr[o + 3] = (uint8_t)((v) >> 24))
+    PUT32(2, size); PUT32(10, 54); PUT32(14, 40); PUT32(18, (uint32_t)w); PUT32(22, (uint32_t)h);
+    hdr[26] = 1; hdr[28] = 24; PUT32(34, stride * (uint32_t)h);
+#undef PUT32
+    fwrite(hdr, 1, 54, f);
+    memset(line, 0, stride);
+    for (y = h - 1; y >= 0; y--) {
+        row(y, line, arg);
+        fwrite(line, 1, stride, f);
+    }
+    fclose(f);
+    free(line);
+}
+
+static void soft_row(int y, uint8_t* bgr, void* arg) {
+    const uint32_t* s = (const uint32_t*)arg + y * RD_WIDTH;
+    int x;
+    for (x = 0; x < RD_WIDTH; x++) {
+        bgr[x * 3] = (uint8_t)s[x], bgr[x * 3 + 1] = (uint8_t)(s[x] >> 8), bgr[x * 3 + 2] = (uint8_t)(s[x] >> 16);
+    }
+}
+
+static int clamp255(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+
+static void xfb_row(int y, uint8_t* bgr, void* arg) {
+    const uint32_t* s = (const uint32_t*)arg + y * (rmode->fbWidth / 2);
+    int x;
+    for (x = 0; x < rmode->fbWidth / 2; x++) {
+        uint32_t v = s[x];
+        int y0 = (int)(v >> 24) - 16, cb = (int)(v >> 16 & 255) - 128, y1 = (int)(v >> 8 & 255) - 16, cr = (int)(v & 255) - 128, k;
+        for (k = 0; k < 2; k++) {
+            int yy = (k ? y1 : y0) * 298;
+            uint8_t* d = bgr + (x * 2 + k) * 3;
+            d[2] = (uint8_t)clamp255((yy + 409 * cr + 128) >> 8);
+            d[1] = (uint8_t)clamp255((yy - 100 * cb - 208 * cr + 128) >> 8);
+            d[0] = (uint8_t)clamp255((yy + 516 * cb + 128) >> 8);
+        }
+    }
+}
+
+/* the frame just sent to GX, and the same lists drawn by the software renderer */
+static void snap_frame(void) {
+    static int n;
+    char path[64];
+    void* gx;
+    n++;
+#ifdef WII_GX
+    if ((gx = rd_gx_finish()) != NULL) {
+        DCInvalidateRange(gx, VIDEO_GetFrameBufferSize(rmode));
+        snprintf(path, sizeof path, WII_HOME "/snap%02d_gx.bmp", n);
+        bmp_write(path, rmode->fbWidth, rmode->xfbHeight, xfb_row, gx);
+    }
+#else
+    (void)gx;
+#endif
+    rd_end_frame(frame, RD_WIDTH);
+    snprintf(path, sizeof path, WII_HOME "/snap%02d_soft.bmp", n);
+    bmp_write(path, RD_WIDTH, RD_HEIGHT, soft_row, frame);
+    host_log("snapshot %d: frame %u saved (snap%02d_gx.bmp and snap%02d_soft.bmp)", n, presented, n, n);
+}
+
 /* "renderer = soft" in mvc2.cfg: the software renderer (rd_soft.c) instead of GX, to tell the GPU's faults from the game's */
 extern const char* config_get(const char* key);
 static int use_soft(void) {
@@ -386,6 +461,10 @@ void host_present(void) {
 #ifdef WII_GX
     if (!use_soft()) {
         rd_gx_present(xfb, 3);     /* shown by the retrace once the GPU is done (rd_gx.c) */
+        if (snap_req) {
+            snap_req = 0;
+            snap_frame();
+        }
     } else
 #endif
     {
@@ -495,6 +574,13 @@ static void read_input(void) {
     /* a coin: Z, or the remote's - and + together are buttons, so HOME... : Z only on the pad, the remote's 1+2 */
     if ((pad & PAD_TRIGGER_Z) && !(last_pad & PAD_TRIGGER_Z)) coin = 1;
     if ((wp & WPAD_BUTTON_1) && (wp & WPAD_BUTTON_2) && !((last_wp & WPAD_BUTTON_1) && (last_wp & WPAD_BUTTON_2))) coin = 1;
+    {   /* a snapshot (snap_frame): the pad's C-stick pushed, or the remote's A and B together, on the press */
+        static int snap_was;
+        int sx = PAD_SubStickX(0), sy = PAD_SubStickY(0);
+        int snap = sx > 60 || sx < -60 || sy > 60 || sy < -60 || (wp & (WPAD_BUTTON_A | WPAD_BUTTON_B)) == (WPAD_BUTTON_A | WPAD_BUTTON_B);
+        if (snap && !snap_was) snap_req = 1;
+        snap_was = snap;
+    }
     last_pad = pad;
     last_wp = wp;
     {   /* the overlay: a chord, on its press */

@@ -14,6 +14,8 @@ void rd_gx_init(GXRModeObj* rmode);
 void rd_gx_present(void** xfbs, int n);
 /* the GPU's work done and the screen left on xfb (the console's, for wii_stop) */
 void rd_gx_stop(void* xfb);
+/* the GPU done with the frame just sent; its frame buffer, for a snapshot */
+void* rd_gx_finish(void);
 
 size_t rd_gx_tex_bytes(void);                              /* what the GX texture cache holds */
 
