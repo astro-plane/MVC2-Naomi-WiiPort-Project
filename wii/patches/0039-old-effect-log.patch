@@ -1,0 +1,55 @@
+diff --git a/src/hit_work.c b/src/hit_work.c
+index c3c88db..caa357e 100644
+--- a/src/hit_work.c
++++ b/src/hit_work.c
+@@ -56,6 +56,34 @@ void work_list_kill( Uint8 list )
+ 	work_cnt[list] = 0 ;
+ }
+ 
++#ifdef WII_BE
++/* an effect of a player's still alive after 600 of its frames: logged once for each effect number, to find the ones
++   that never end */
++extern void host_log( const char *fmt, ... ) ;
++static Uint16 work_age[WORK_MAX] ;
++static Uint16 old_told[96] ;
++static int old_n ;
++static void work_age_ck( PLAYER_WORK *w )
++{
++	int i = ( int )( ( WORK_BUFF * )w - work_buff ), k ;
++	if( i < 0 || i >= WORK_MAX || w->work_kind == 0 || w->master_w == 0 ) return ;
++	if( ++ work_age[i] != 600 ) return ;
++	for( k = 0 ; k < old_n ; k ++ ) if( old_told[k] == w->ef_no ) return ;
++	if( old_n == 96 ) return ;
++	old_told[old_n ++] = w->ef_no ;
++	host_log( "old effect: ef %03x pl %02x kind %d type %d routine %d/%d/%d disp %d pos %.0f,%.0f spd %.2f,%.2f acc %.2f,%.2f anim %d/%d ctr %d end %02x hit %d/%02x timer %d ground %.0f",
++		w->ef_no, w->pl_type, w->work_kind, w->type, w->routine_0, w->routine_1, w->routine_2, w->disp_flag,
++		( double )w->pos.x, ( double )w->pos.y, ( double )w->spd.x, ( double )w->spd.y, ( double )w->acc.x, ( double )w->acc.y,
++		w->char_no.b.grp, w->char_no.b.no, w->cg_ctr, ( Uint8 )w->cg_end_flag, w->hit_box_no, w->atck_flag, w->timer0,
++		( double )w->master_w->ground_y ) ;
++}
++#define WORK_AGE_CK( w )	work_age_ck( w )
++#define WORK_AGE_NEW( w )	( ( ( WORK_BUFF * )( w ) - work_buff ) < WORK_MAX ? work_age[( WORK_BUFF * )( w ) - work_buff] = 0 : 0 )
++#else
++#define WORK_AGE_CK( w )
++#define WORK_AGE_NEW( w )
++#endif
++
+ /****************************************************************/
+ void work_list_move( Uint8 list )
+ {
+@@ -65,6 +93,7 @@ void work_list_move( Uint8 list )
+ 	if( !w ) return ;
+ 	do {
+ 		w->work_func( w ) ;
++		WORK_AGE_CK( w ) ;
+ 		w = w->behind_w ;
+ 	} while( w ) ;
+ }
+@@ -92,6 +121,7 @@ PLAYER_WORK *work_get2( PLAYER_WORK *base, Uint8 list, Uint8 mode )
+ 	work_cnt[list] ++ ;
+ 	memset( w, 0, WORK_SIZE ) ;
+ 	w->work_kind = list ;
++	WORK_AGE_NEW( w ) ;
+ 	work_set_tbl[mode]( base, w, list ) ;
+ 	return w ;
+ }
