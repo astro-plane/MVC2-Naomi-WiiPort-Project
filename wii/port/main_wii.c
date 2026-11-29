@@ -582,7 +582,11 @@ static void read_input(void) {
         int snap = sx > 60 || sx < -60 || sy > 60 || sy < -60 || (wp & (WPAD_BUTTON_A | WPAD_BUTTON_B)) == (WPAD_BUTTON_A | WPAD_BUTTON_B);
         {   /* or the Classic Controller's right stick pushed */
             WPADData* wd = WPAD_Data(0);
-            if (wd != NULL && wd->exp.type == WPAD_EXP_CLASSIC && wd->exp.classic.rjs.mag > 0.6f) snap = 1;
+            if (wd != NULL && wd->exp.type == WPAD_EXP_CLASSIC) {
+                const joystick_t* j = &wd->exp.classic.rjs;
+                int dx = (int)j->pos.x - (int)j->center.x, dy = (int)j->pos.y - (int)j->center.y;
+                if (j->mag > 0.6f || dx > 8 || dx < -8 || dy > 8 || dy < -8) snap = 1;
+            }
         }
         if (snap && !snap_was) snap_req = 1;
         snap_was = snap;
@@ -593,7 +597,7 @@ static void read_input(void) {
         static int chord_was;
         int chord = ((wp & (WPAD_CLASSIC_BUTTON_ZL | WPAD_CLASSIC_BUTTON_ZR)) == (WPAD_CLASSIC_BUTTON_ZL | WPAD_CLASSIC_BUTTON_ZR)) ||
                     ((pad & (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_TRIGGER_Z)) == (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_TRIGGER_Z));
-        if (chord && !chord_was) overlay_on = !overlay_on;
+        if (chord && !chord_was) snap_req = 1;     /* ZL+ZR (Classic) or L+R+Z (pad): a snapshot (the overlay isn't drawn with GX) */
         chord_was = chord;
     }
     /* leaving: HOME, or L, R and START on the pad */

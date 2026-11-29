@@ -104,6 +104,33 @@ static void tex_flush_all(void) {
     tex_pool_used = 0;
 }
 
+/* mid-frame, when the pool is full: the GPU finishes what it was sent, then every texture's texels are let go of (the
+   entries stay, so a texture being made is still valid) and each is made again at its next use. Once a frame. */
+static int tex_midflush_done;
+static unsigned tex_midflushes;
+static int tex_flush_now(void) {
+    int i;
+    if (tex_midflush_done) {
+        return 0;
+    }
+    tex_midflush_done = 1;
+    GX_DrawDone();
+    for (i = 0; i < NBUCKET; i++) {
+        TEX* t;
+        for (t = bucket[i]; t != NULL; t = t->next) {
+            t->data = NULL;
+            t->bytes = 0;
+        }
+    }
+    tex_bytes = 0;
+    tex_pool_used = 0;
+    GX_InvalidateTexAll();
+    if (tex_midflushes++ % 20 == 0) {
+        host_log("rd_gx: texture pool full, emptied in the frame (%u times so far)", tex_midflushes);
+    }
+    return 1;
+}
+
 /* the bytes one level of w by h takes in GX's tiled layout */
 static size_t level_bytes(int format, int w, int h) {
     if (format == RD_PAL4) {
@@ -230,6 +257,10 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
     if (t->data != NULL && t->bytes == bytes) {
         out = t->data;                      /* same size as before: the texels are rewritten in place */
         tex_bytes -= t->bytes;
+    } else if (tex_pool != NULL && tex_pool_used + ((bytes + 31) & ~(size_t)31) > TEX_BUDGET &&
+               ((bytes + 31) & ~(size_t)31) <= TEX_BUDGET && tex_flush_now()) {
+        out = tex_pool;                     /* the pool emptied: this one first */
+        tex_pool_used = (bytes + 31) & ~(size_t)31;
     } else if (tex_pool == NULL || tex_pool_used + ((bytes + 31) & ~(size_t)31) > TEX_BUDGET) {
         if (tex_fail_log++ < 20) {
             host_log("rd_gx: texture pool full (%u KB used), %dx%d wants %u bytes: cache will be emptied", (unsigned)(tex_pool_used >> 10), w, h, (unsigned)bytes);
@@ -814,6 +845,7 @@ void rd_gx_present(void** xfbs, int nxfb) {
     if (xfb == NULL) {
         return;                 /* never with three: at most two are taken */
     }
+    tex_midflush_done = 0;
     if (tex_failed) {
         tex_flush_all();
         tex_failed = 0;
