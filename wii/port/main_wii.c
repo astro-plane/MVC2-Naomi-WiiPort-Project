@@ -22,6 +22,7 @@
 #include "wii_front.h"
 #ifdef WII_GX
 #include "rd_gx.h"
+#include "frame_log.h"
 #endif
 
 static void* xfb[2];
@@ -240,7 +241,21 @@ static void to_xfb(const uint32_t* src, uint32_t* dst, int w, int h, int dst_wor
 
 static void read_input(void);
 
+/* where a frame's time goes: the game's own work, the disc reads inside it, the sound, the drawing, the wait for the screen
+   (logged every 600 frames: average and worst, in microseconds) */
+typedef struct { uint64_t sum, worst; } PROF;
+static PROF pf_game, pf_gd, pf_snd, pf_draw, pf_wait;
+static unsigned pf_n, pf_over;
+static void pf_add(PROF* p, uint64_t us) {
+    p->sum += us;
+    if (us > p->worst) p->worst = us;
+}
+
 void host_present(void) {
+    u64 t_in = gettime(), t_snd, t_draw, t_end;
+    static u64 t_last;
+    static uint64_t gd_last;
+    uint64_t gd_now = fl.gd_ns, game_us, gd_us;
     presented++;
     if (presented % 120 == 0) {
         host_log("present: %u frames", presented);
@@ -249,9 +264,11 @@ void host_present(void) {
         host_stub_report();
     }
     read_input();                   /* also while the game waits inside one frame */
+    t_snd = gettime();
 #ifdef WII_SOUND
     wii_audio_frame();              /* the sound of this game frame: made, and queued for the audio interface */
 #endif
+    t_draw = gettime();
     if (rd_discard) {
         rd_begin_frame();
         return;
@@ -267,7 +284,33 @@ void host_present(void) {
     VIDEO_SetNextFramebuffer(xfb[cur]);
     VIDEO_Flush();
     cur ^= 1;
+    t_end = gettime();
     VIDEO_WaitVSync();
+    {
+        u64 t_wait = gettime();
+        game_us = t_last ? ticks_to_microsecs(t_in - t_last) : 0;
+        gd_us = (gd_now - gd_last) / 1000u;
+        gd_last = gd_now;
+        if (t_last) {
+            uint64_t work = game_us + ticks_to_microsecs(t_end - t_in);
+            pf_add(&pf_game, game_us);
+            pf_add(&pf_gd, gd_us);
+            pf_add(&pf_snd, ticks_to_microsecs(t_draw - t_snd));
+            pf_add(&pf_draw, ticks_to_microsecs(t_end - t_draw));
+            pf_add(&pf_wait, ticks_to_microsecs(t_wait - t_end));
+            if (work > 16700) pf_over++;
+            if (++pf_n == 600) {
+                host_log("prof: per frame, average/worst us: game %u/%u (of it disc reads %u/%u), sound %u/%u, drawing %u/%u, waiting %u/%u; %u of 600 frames' work over 16.7 ms",
+                         (unsigned)(pf_game.sum / 600), (unsigned)pf_game.worst, (unsigned)(pf_gd.sum / 600), (unsigned)pf_gd.worst,
+                         (unsigned)(pf_snd.sum / 600), (unsigned)pf_snd.worst, (unsigned)(pf_draw.sum / 600), (unsigned)pf_draw.worst,
+                         (unsigned)(pf_wait.sum / 600), (unsigned)pf_wait.worst, pf_over);
+                memset(&pf_game, 0, sizeof pf_game), memset(&pf_gd, 0, sizeof pf_gd), memset(&pf_snd, 0, sizeof pf_snd);
+                memset(&pf_draw, 0, sizeof pf_draw), memset(&pf_wait, 0, sizeof pf_wait);
+                pf_n = pf_over = 0;
+            }
+        }
+        t_last = t_wait;
+    }
     rd_begin_frame();
 }
 
