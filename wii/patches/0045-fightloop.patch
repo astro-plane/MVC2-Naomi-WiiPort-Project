@@ -1,0 +1,119 @@
+diff --git a/src/at02_scene.c b/src/at02_scene.c
+index bd78315..0598d49 100644
+--- a/src/at02_scene.c
++++ b/src/at02_scene.c
+@@ -1140,6 +1140,9 @@ extern void ex_se_req( Uint8 no ) ;
+ extern void stream_req( Sint8 no ) ;
+ extern void stream_start( void ) ;
+ #ifdef TARGET_DC
++#ifdef MVC2_WII
++extern int wii_fightloop ;	/* start_wii.c */
++#endif
+ extern void fight_load_start( int no ) ;
+ #endif
+ 
+@@ -1615,6 +1618,12 @@ static void at02_main( void )
+ 	for( i = 0 ; i < 40 ; i ++ ){
+ 		if( ( ew = at02_w[i] ) && ew->be_flag ) at02_obj_disp( ew ) ;
+ 	}
++#ifdef MVC2_WII
++	if( wii_fightloop && Sys->timer1 > 240 ){
++		Sys->scene_no = 0 ;
++		Sys->task_step ++ ;
++	}
++#endif
+ #ifdef TARGET_DC
+ 	if( Sys->timer1 > 1722 ){
+ 		Sys->scene_no = 0 ;
+diff --git a/src/s_play.c b/src/s_play.c
+index 11874e8..534c95d 100644
+--- a/src/s_play.c
++++ b/src/s_play.c
+@@ -681,6 +681,18 @@ const Sint8 demo_pl_tbl[4 * 6] = {
+ /****************************************************************/
+ /*			The demo's six players, from the demo's number		*/
+ /****************************************************************/
++#ifdef MVC2_WII
++/* fightloop (mvc2.cfg): how long each attract fight lasts, in seconds; 0 is the game's own attract */
++extern int wii_fightloop ;	/* start_wii.c */
++/* the playable fighters: the picture table has the same picture for 0x18 to 0x1a, which are not fighters */
++static const Sint8 fightloop_tbl[56] = {
++	0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
++	0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x22,
++	0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32,
++	0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a
++} ;
++#endif
++
+ void demo_pl_set( void )
+ {
+ 	PLAYER_WORK *pl_w ;
+@@ -692,6 +704,9 @@ void demo_pl_set( void )
+ 		pl_w->disp_flag = 0 ;
+ 		pl_w->pl_index = i ;
+ 		pl_w->load_type = demo_pl_tbl[( Sys->demo_no & 3 ) * 6 + i] ;
++#ifdef MVC2_WII
++		if( wii_fightloop ) pl_w->load_type = fightloop_tbl[( ( Sys->demo_no * 6 ) % 56 + i ) % 56] ;
++#endif
+ 		pl_w->pl_personal = 0 ;
+ 		pl_w->load_color = 0 ;
+ 		pl_w->team_order = i / 2 ;
+@@ -762,6 +777,9 @@ static void demo_start( void )
+ 	Sys->routine_3 = 0 ;
+ 	Sys->exit_flag = 0 ;
+ 	Sys->timer0 = 1080 ;
++#ifdef MVC2_WII
++	if( wii_fightloop ) Sys->timer0 = wii_fightloop * 60 ;
++#endif
+ 	Sys->hyper_bg = 0 ;
+ 	vs_sys_w = &vs_sys_work ;
+ 	vs_sys_w->ctrl_flag = CTRL_PLAY ;
+@@ -806,6 +824,13 @@ static void demo_move( void )
+ 	}
+ 	if( !Sys->timer0 ){
+ 		Sys->task_step ++ ;
++#ifdef MVC2_WII
++		if( wii_fightloop ){
++			/* no ranking: back to the logo, with the next six fighters */
++			Sys->task_step = 1 ;
++			Sys->demo_no ++ ;
++		}
++#endif
+ 		Sys->scene_no = 0 ;
+ 		Sys->routine_0 = 0 ;
+ 		Sys->routine_1 = 0 ;
+diff --git a/src/sys_mode.c b/src/sys_mode.c
+index bedbf02..8f63697 100644
+--- a/src/sys_mode.c
++++ b/src/sys_mode.c
+@@ -79,6 +79,10 @@ static void coin_disp( void ) ;
+ #define TITLE_TEX	11
+ #endif
+ 
++#ifdef MVC2_WII
++extern int wii_fightloop ;	/* start_wii.c */
++#endif
++
+ static VEC3 light_vec[] = {
+ 	{ 0.0f, 1.0f, 1.0f },
+ 	{ 1.0f, 1.0f, 1.0f },
+@@ -332,6 +336,9 @@ static void attract_title_init( void )
+ #endif
+ 	Sys->scene_no ++ ;
+ 	Sys->timer0 = 840 ;
++#ifdef MVC2_WII
++	if( wii_fightloop ) Sys->timer0 = 60 ;
++#endif
+ 	Sys->timer1 = -90 ;
+ 	Palette_Init() ;
+ 	Texture_Init() ;
+@@ -486,6 +493,9 @@ static void attract_logo_init( void )
+ #endif
+ 	Sys->scene_no ++ ;
+ 	Sys->timer0 = 480 ;
++#ifdef MVC2_WII
++	if( wii_fightloop ) Sys->timer0 = 60 ;
++#endif
+ 	Palette_Init() ;
+ 	Texture_Init() ;
+ 	TexLoad( 13 ) ;

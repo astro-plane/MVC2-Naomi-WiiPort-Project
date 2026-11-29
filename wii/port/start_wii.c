@@ -10,6 +10,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+/* mvc2.cfg's fightloop: seconds per attract fight, 0 for the game's own attract (patch 0045, s_play.c) */
+int wii_fightloop;
 #include <string.h>
 #include <sys/stat.h>
 
@@ -386,6 +389,12 @@ int start_game(void) {
         const char* q = config_get("quality");
         rd_quality(q != NULL ? q : "half fast");
         host_log("renderer quality: %s", q != NULL ? q : "half fast");
+    }
+    {   /* "fightloop = 35" in mvc2.cfg: the attract skips its logo, opening, title and ranking, and plays a new fight of that many seconds with the next six fighters each time */
+        const char* fl = config_get("fightloop");
+        wii_fightloop = fl != NULL ? atoi(fl) : 0;
+        if (wii_fightloop < 0 || wii_fightloop > 600) wii_fightloop = 0;
+        if (wii_fightloop) host_log("fightloop: a fight of %d s each", wii_fightloop);
     }
     const char* unlock = config_get("unlock");
     host_unlock = unlock != NULL && strcmp(unlock, "all") == 0;
