@@ -49,7 +49,12 @@ typedef struct TEX {
 } TEX;
 
 #define NBUCKET 512
-#define TEX_BUDGET (12u * 1024 * 1024)
+#define TEX_BUDGET (6u * 1024 * 1024)
+extern void* host_try_malloc(size_t bytes);
+/* textures live in one pool taken once at start, so a full heap can't starve them; a flush resets it whole */
+static uint8_t* tex_pool;
+static size_t tex_pool_used;
+static unsigned tex_fail_log;
 static TEX* bucket[NBUCKET];
 static size_t tex_bytes;
 size_t rd_gx_tex_bytes(void) { return tex_bytes; }
@@ -78,7 +83,6 @@ static uint16_t pal_5a3(uint32_t c) {
 }
 
 static void tex_free(TEX* t) {
-    free(t->data);
     t->data = NULL;
     tex_bytes -= t->bytes;
     t->bytes = 0;
@@ -96,6 +100,7 @@ static void tex_flush_all(void) {
         bucket[i] = NULL;
     }
     tex_bytes = 0;
+    tex_pool_used = 0;
 }
 
 /* the bytes one level of w by h takes in GX's tiled layout */
@@ -196,9 +201,20 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
     }
     t->pal = src->format == RD_PAL4 ? 4 : src->format == RD_PAL8 ? 8 : 0;
     t->fmt = t->pal == 4 ? GX_TF_CI4 : t->pal == 8 ? GX_TF_CI8 : src->format == RD_RGB565 ? GX_TF_RGB565 : GX_TF_RGB5A3;
-    out = memalign(32, bytes);
-    if (out == NULL) {
+    if (t->data != NULL && t->bytes == bytes) {
+        out = t->data;                      /* same size as before: the texels are rewritten in place */
+        tex_bytes -= t->bytes;
+    } else if (tex_pool == NULL || tex_pool_used + ((bytes + 31) & ~(size_t)31) > TEX_BUDGET) {
+        if (tex_fail_log++ < 20) {
+            host_log("rd_gx: texture pool full (%u KB used), %dx%d wants %u bytes: cache will be emptied", (unsigned)(tex_pool_used >> 10), w, h, (unsigned)bytes);
+        }
         return 0;
+    } else {
+        if (t->data != NULL) {
+            tex_bytes -= t->bytes;
+        }
+        out = tex_pool + tex_pool_used;
+        tex_pool_used += (bytes + 31) & ~(size_t)31;
     }
     for (k = 0; k <= levels; k++) {
         int lw = w >> k > 1 ? w >> k : 1, lh = h >> k > 1 ? h >> k : 1;
@@ -237,8 +253,6 @@ static TEX* tex_get(const RD_TEXTURE* src) {
         bucket[h] = t;
     } else if (t->data != NULL && t->serial == src->serial && t->w == src->width && t->h == src->height) {
         return t;
-    } else if (t->data != NULL) {
-        tex_free(t);
     }
     if (!tex_convert(t, src)) {
         tex_failed = 1;
@@ -658,6 +672,11 @@ void rd_gx_init(GXRModeObj* rm) {
     GX_SetCurrentMtx(GX_PNMTX0);
 
     tlut_pool = memalign(32, TLUT_POOL);
+    tex_pool = host_try_malloc(TEX_BUDGET + 32);
+    tex_pool = (uint8_t*)(((uintptr_t)tex_pool + 31) & ~(uintptr_t)31);
+    if (tex_pool == (uint8_t*)(uintptr_t)0x0 + 0 || (uintptr_t)tex_pool < 32) {
+        tex_pool = NULL;
+    }
     sortbuf = (SORT_KEY*)malloc(sizeof(SORT_KEY) * RD_MAX_TRIS);
     inited = 1;
     host_log("rd_gx: GX ready, %dx%d (efb %d), fifo %d KB", rm->fbWidth, rm->xfbHeight, rm->efbHeight, FIFO_SIZE / 1024);
@@ -671,7 +690,7 @@ void rd_gx_present(void* xfb) {
     if (!inited || tlut_pool == NULL || sortbuf == NULL) {
         return;
     }
-    if (tex_failed || tex_bytes > TEX_BUDGET) {
+    if (tex_failed) {
         tex_flush_all();
         tex_failed = 0;
     }
