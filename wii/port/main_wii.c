@@ -461,7 +461,8 @@ void host_present(void) {
 #ifdef WII_GX
     if (!use_soft()) {
         rd_gx_present(xfb, 3);     /* shown by the retrace once the GPU is done (rd_gx.c) */
-        if (snap_req) {
+        /* a snapshot on the button, and by itself every 300 frames from frame 1200, 30 of them (a diagnostic build) */
+        if (snap_req || (presented >= 1200 && presented % 300 == 0 && presented <= 1200 + 300 * 29)) {
             snap_req = 0;
             snap_frame();
         }
