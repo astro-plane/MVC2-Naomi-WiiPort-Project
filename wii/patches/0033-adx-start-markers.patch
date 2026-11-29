@@ -1,0 +1,36 @@
+diff --git a/ports/port/dc/dc_adx.c b/ports/port/dc/dc_adx.c
+index fd5e1ba..06203d8 100644
+--- a/ports/port/dc/dc_adx.c
++++ b/ports/port/dc/dc_adx.c
+@@ -348,6 +348,12 @@ static const uint8_t* bytes_at(ADXT p, uint32_t off, uint32_t n) {
+         }
+         music_stop(p);
+ #endif
++        {
++            static unsigned reads;
++            if (reads++ < 400) {
++                host_log("adx: read %d sectors at %u (%s)", ADX_SECTORS, (unsigned)sct, p->name);
++            }
++        }
+         gdFsSeek(p->gd, (Sint32)sct, 0);
+         gdFsRead(p->gd, ADX_SECTORS, p->buf);
+         p->buf_off = sct * GDD_SCT_SIZE;
+@@ -818,14 +824,18 @@ static void ADXT_StartFname_body(ADXT adxt, char* fname) {
+     ctr_stream_close();
+     adxt->head = 0;
+ #endif
++    host_log("adx: start %s", fname);
+     if ((adxt->gd = gdFsOpen(fname, NULL)) == NULL) {
++        host_log("adx: %s could not be opened", fname);
+         return;
+     }
++    host_log("adx: %s opened, reading its header", fname);
+     if (!open_header(adxt)) {
+         host_log("adx: %s is not a 4-bit ADX file", fname);
+         halt(adxt);
+         return;
+     }
++    host_log("adx: %s header ok", fname);
+     memset(adxt->hist, 0, sizeof adxt->hist);
+     adxt->sample = 0;
+     adxt->dec_left = 0;
