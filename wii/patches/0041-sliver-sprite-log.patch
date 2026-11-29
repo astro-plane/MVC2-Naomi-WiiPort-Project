@@ -24,7 +24,7 @@ index f8fd52b..19b003f 100644
 +        static unsigned told;
 +        float w2 = hw * 2.0f * (screen_x < 0 ? -screen_x : screen_x), h2 = hh * 2.0f * (screen_y < 0 ? -screen_y : screen_y);
 +        w2 = w2 < 0 ? -w2 : w2, h2 = h2 < 0 ? -h2 : h2;
-+        if (((w2 < 3.0f && h2 > 12.0f) || (h2 < 3.0f && w2 > 12.0f)) && told++ < 60) {
++        if (a->zm_x != 0.0f && a->zm_y != 0.0f && ((w2 < 3.0f && h2 > 12.0f) || (h2 < 3.0f && w2 > 12.0f)) && told++ < 300) {
 +            host_log("sliver sprite: sprno %d tex %dx%d fmt %d zm %.3f,%.3f uv %.3f,%.3f-%.3f,%.3f attr %08x at %.1f,%.1f on screen %.1fx%.1f",
 +                     (int)a->sprno, t->tex.width, t->tex.height, t->tex.format, a->zm_x, a->zm_y, a->u0, a->v0, a->u1, a->v1,
 +                     (unsigned)a->attr, a->x, a->y, w2, h2);
