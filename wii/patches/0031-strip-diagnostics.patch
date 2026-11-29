@@ -1,0 +1,44 @@
+diff --git a/ports/port/nl/nl_strip.c b/ports/port/nl/nl_strip.c
+index e8dc0ad..419e16b 100644
+--- a/ports/port/nl/nl_strip.c
++++ b/ports/port/nl/nl_strip.c
+@@ -6,6 +6,8 @@
+ #include "nl_port.h"
+ #include "prof.h"
+ 
++extern void host_log(const char* fmt, ...);
++
+ typedef struct {
+     float x, y, z;
+ } NLV3;
+@@ -103,6 +105,18 @@ static void strip(int num, int mode, const uint32_t* vt, int translucent) {
+         return;
+     }
+     state(&s, translucent, NULL, 0);
++    {
++        /* each distinct flat strip: a big one with odd colours is what the screen's coloured box is */
++        static unsigned seen[64], nseen;
++        unsigned key = (unsigned)num << 24 ^ vt[fmt[1]], q;
++        for (q = 0; q < nseen && seen[q] != key; q++) {
++        }
++        if (q == nseen && nseen < 64) {
++            const float* f = (const float*)vt;
++            seen[nseen++] = key;
++            host_log("flat strip: %d vertices, mode %d, first colour %08x, at %.0f %.0f %.1f", num, mode, (unsigned)vt[fmt[1]], f[0], f[1], f[2]);
++        }
++    }
+     for (i = 0; i < num; i++, vt += fmt[0]) {
+         position(&v[i], (const float*)vt);
+         v[i].u = v[i].v = 0.0f;
+@@ -119,6 +133,11 @@ static void strip_tex(int num, const NLVERTEX03* vt, int txtnum, int translucent
+     int i;
+     PROF_START(t0);
+     if (num > MAX_STRIP || txtnum < 0 || txtnum >= NL_MAX_TEX || !nl_tex[txtnum].loaded) {
++        static int said[NL_MAX_TEX + 1], total;
++        int k = txtnum >= 0 && txtnum < NL_MAX_TEX ? txtnum : NL_MAX_TEX;
++        if (num <= MAX_STRIP && !said[k]++ && total++ < 40) {
++            host_log("strip skipped: texture %d is not loaded (%d vertices)", txtnum, num);
++        }
+         return;
+     }
+     state(&s, translucent, &nl_tex[txtnum], offset);
