@@ -18,7 +18,7 @@
 #define BLOCK_FRAMES 512                        /* a DMA block: 10.7 ms */
 #define BLOCK_BYTES (BLOCK_FRAMES * 4)
 #define RING_FRAMES 8192                        /* a power of two */
-#define TARGET_FRAMES (BLOCK_FRAMES * 4)        /* the level the ring is kept near */
+#define TARGET_FRAMES (BLOCK_FRAMES * 8)        /* the level the ring is kept near */
 
 static uint8_t dma[2][BLOCK_BYTES] __attribute__((aligned(32)));
 static int16_t ring[RING_FRAMES * 2];
@@ -101,8 +101,8 @@ void wii_audio_frame(void) {
         level = have;
     }
     level += ((double)have - level) * 0.05;
-    stretch = ((double)TARGET_FRAMES - level) * 0.00002;       /* a ring too low is filled faster: more output frames per input */
-    stretch = stretch > 0.01 ? 0.01 : stretch < -0.01 ? -0.01 : stretch;
+    stretch = ((double)TARGET_FRAMES - level) * 0.00006;       /* a ring too low is filled faster: more output frames per input */
+    stretch = stretch > 0.2 ? 0.2 : stretch < -0.05 ? -0.05 : stretch;     /* a slow game plays its sound a little low, not in pieces */
     step = (double)SND_RATE / ((double)OUT_RATE * (1.0 + stretch));
     if (have + (uint32_t)(n / step) + 2 >= RING_FRAMES) {
         return;                                                 /* far too full: this frame is dropped */

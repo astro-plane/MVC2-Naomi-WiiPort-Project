@@ -54,7 +54,7 @@ add_compile_definitions(MVC2_RAM_BASE=${MVC2_RAM_BASE} MVC2_RAM_SIZE=${MVC2_RAM_
 # PowerPC has fused multiply-add: off, for the same results as the SH-4's; chars signed, enums int-sized, as SHC's
 set(HOST_ABI -fno-short-enums)
 set(COMMON -ffp-contract=off -fsigned-char ${HOST_ABI})
-set(GAME_OPTIONS -std=gnu89 -fwrapv -fno-strict-aliasing -w -O1 -fno-delete-null-pointer-checks
+set(GAME_OPTIONS -std=gnu89 -fwrapv -fno-strict-aliasing -w -O2 -fno-delete-null-pointer-checks
     -include ${PORT}/include/port_prefix.h -fno-zero-initialized-in-bss ${COMMON})
 if(NOT WII_CLANG_CHECK)
     list(APPEND GAME_OPTIONS -fno-toplevel-reorder)
