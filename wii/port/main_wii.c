@@ -336,7 +336,7 @@ static void read_input(void);
    (logged every 600 frames: average and worst, in microseconds) */
 typedef struct { uint64_t sum, worst; } PROF;
 static PROF pf_game, pf_gd, pf_snd, pf_draw, pf_wait;
-static unsigned pf_n, pf_over;
+static unsigned pf_n, pf_over, pf_hist[5];     /* the frames' cycles: to 18, to 25, to 40, to 80, over 80 ms */
 static void pf_add(PROF* p, uint64_t us) {
     p->sum += us;
     if (us > p->worst) p->worst = us;
@@ -346,6 +346,8 @@ void host_present(void) {
     u64 t_in = gettime(), t_snd, t_draw, t_end;
     static u64 t_last;
     static uint64_t gd_last;
+    static u64 prev_wait;
+    static unsigned slow_logged;
     uint64_t gd_now = fl.gd_ns, game_us, gd_us;
     presented++;
     if (presented % 120 == 0) {
@@ -390,6 +392,17 @@ void host_present(void) {
             pf_add(&pf_draw, ticks_to_microsecs(t_end - t_draw));
             pf_add(&pf_wait, ticks_to_microsecs(t_wait - t_end));
             if (work > 16700) pf_over++;
+            {
+                uint64_t cycle = ticks_to_microsecs(t_wait - prev_wait);
+                pf_hist[cycle <= 18000 ? 0 : cycle <= 25000 ? 1 : cycle <= 40000 ? 2 : cycle <= 80000 ? 3 : 4]++;
+                if (cycle > 25000 && presented > 2400 && slow_logged < 160) {
+                    slow_logged++;
+                    host_log("slow: frame %u cycle %u us = game %u + sound %u + draw %u + wait %u (disc reads %u)", presented,
+                             (unsigned)cycle, (unsigned)game_us, (unsigned)ticks_to_microsecs(t_draw - t_snd),
+                             (unsigned)ticks_to_microsecs(t_end - t_draw), (unsigned)ticks_to_microsecs(t_wait - t_end),
+                             (unsigned)gd_us);
+                }
+            }
             if (++pf_n == 600) {
                 host_log("prof: per frame, average/worst us: game %u/%u (of it disc reads %u/%u), sound %u/%u, drawing %u/%u, waiting %u/%u; %u of 600 frames' work over 16.7 ms",
                          (unsigned)(pf_game.sum / 600), (unsigned)pf_game.worst, (unsigned)(pf_gd.sum / 600), (unsigned)pf_gd.worst,
@@ -397,9 +410,12 @@ void host_present(void) {
                          (unsigned)(pf_wait.sum / 600), (unsigned)pf_wait.worst, pf_over);
                 memset(&pf_game, 0, sizeof pf_game), memset(&pf_gd, 0, sizeof pf_gd), memset(&pf_snd, 0, sizeof pf_snd);
                 memset(&pf_draw, 0, sizeof pf_draw), memset(&pf_wait, 0, sizeof pf_wait);
+                host_log("prof: cycles: %u to 18 ms, %u to 25, %u to 40, %u to 80, %u over 80", pf_hist[0], pf_hist[1], pf_hist[2], pf_hist[3], pf_hist[4]);
+                memset(pf_hist, 0, sizeof pf_hist);
                 pf_n = pf_over = 0;
             }
         }
+        prev_wait = t_wait;
         t_last = t_wait;
     }
     rd_begin_frame();
