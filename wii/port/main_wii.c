@@ -188,7 +188,7 @@ static void show_log_tail(int lines) {
 /* the log's last lines drawn over the picture (the SD log stops being written after the game's first big loads):
    libogc's own console font, 8x16, the top bit the left pixel; "overlay=off" in mvc2.cfg turns it off */
 extern const unsigned char console_font_8x16[] __attribute__((weak));
-static int snap_req;            /* a snapshot asked for: the next frame saved by both renderers */
+static int snap_req, snap_save;            /* a snapshot asked for: the next frame saved by both renderers */
 static int overlay_on = 0;      /* ZL+ZR (Classic) or L+R+Z (GC pad) turns it on and off */
 static unsigned loop_count;
 
@@ -365,10 +365,11 @@ static void bmp_write(const char* path, int w, int h, void (*row)(int y, uint8_t
     free(line);
 }
 
+static int snap_w = RD_WIDTH;
 static void soft_row(int y, uint8_t* bgr, void* arg) {
-    const uint32_t* s = (const uint32_t*)arg + y * RD_WIDTH;
+    const uint32_t* s = (const uint32_t*)arg + y * snap_w;
     int x;
-    for (x = 0; x < RD_WIDTH; x++) {
+    for (x = 0; x < snap_w; x++) {
         bgr[x * 3] = (uint8_t)s[x], bgr[x * 3 + 1] = (uint8_t)(s[x] >> 8), bgr[x * 3 + 2] = (uint8_t)(s[x] >> 16);
     }
 }
@@ -391,23 +392,20 @@ static void xfb_row(int y, uint8_t* bgr, void* arg) {
     }
 }
 
-/* the frame just sent to GX, and the same lists drawn by the software renderer */
+/* the frame just drawn by GX, copied by the GPU itself (rd_gx_capture), saved as a BMP beside the log */
 static void snap_frame(void) {
     static int n;
     char path[64];
-    void* gx;
-    n++;
-#ifdef WII_GX
-    if ((gx = rd_gx_finish()) != NULL) {
-        DCInvalidateRange(gx, VIDEO_GetFrameBufferSize(rmode));
-        snprintf(path, sizeof path, WII_HOME "/snap%02d_gx.bmp", n);
-        bmp_write(path, rmode->fbWidth, rmode->xfbHeight, xfb_row, gx);
+    int w, h;
+    if (!rd_gx_captured(frame, &w, &h) || w > RD_WIDTH || h > RD_HEIGHT) {
+        host_log("snapshot: nothing captured");
+        return;
     }
-#else
-    (void)gx;
-#endif
-    (void)soft_row;
-    host_log("snapshot %d: frame %u saved (snap%02d_gx.bmp)", n, presented, n);
+    n++;
+    snprintf(path, sizeof path, WII_HOME "/snap%02d.bmp", n);
+    snap_w = w;
+    bmp_write(path, w, h, soft_row, frame);
+    host_log("snapshot %d: frame %u saved (snap%02d.bmp)", n, presented, n);
 }
 
 /* "renderer = soft" in mvc2.cfg: the software renderer (rd_soft.c) instead of GX, to tell the GPU's faults from the game's */
@@ -459,10 +457,15 @@ void host_present(void) {
 #ifdef WII_GX
     if (!use_soft()) {
         rd_gx_present(xfb, 3);     /* shown by the retrace once the GPU is done (rd_gx.c) */
-        /* a snapshot on the button (the GX frame only: drawing it again in software disturbed the textures) */
+        /* a snapshot on the button: this frame is copied by the GPU, saved once it is drawn (next frame) */
+        if (snap_save) {
+            snap_save = 0;
+            snap_frame();
+        }
         if (snap_req) {
             snap_req = 0;
-            snap_frame();
+            rd_gx_capture();
+            snap_save = 1;
         }
     } else
 #endif

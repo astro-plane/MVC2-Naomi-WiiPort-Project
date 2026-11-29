@@ -16,6 +16,9 @@ void rd_gx_present(void** xfbs, int n);
 void rd_gx_stop(void* xfb);
 /* the GPU done with the frame just sent; its frame buffer, for a snapshot */
 void* rd_gx_finish(void);
+/* a snapshot of the next frame drawn; once drawn, its pixels (0xRRGGBB, w by h) into out: 1 when there were */
+void rd_gx_capture(void);
+int rd_gx_captured(uint32_t* out, int* w, int* h);
 
 size_t rd_gx_tex_bytes(void);                              /* what the GX texture cache holds */
 

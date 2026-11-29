@@ -703,6 +703,36 @@ void rd_gx_init(GXRModeObj* rm) {
     host_log("rd_gx: GX ready, %dx%d (efb %d), fifo %d KB", rm->fbWidth, rm->xfbHeight, rm->efbHeight, FIFO_SIZE / 1024);
 }
 
+static void gx_wait_public(void);
+
+/* ---- a snapshot: the frame's EFB copied by the GPU into an RGBA8 texture before the display copy ---- */
+static uint8_t* cap_buf;
+static int cap_req, cap_ready, cap_w, cap_h;
+
+void rd_gx_capture(void) {
+    cap_req = 1;
+}
+
+/* once the GPU is done with the frame asked for: its pixels as 0xRRGGBB words, w by h, into out (NULL: none) */
+int rd_gx_captured(uint32_t* out, int* w, int* h) {
+    int x, y;
+    if (!cap_ready) {
+        return 0;
+    }
+    gx_wait_public();
+    cap_ready = 0;
+    DCInvalidateRange(cap_buf, (u32)cap_w * cap_h * 4);
+    for (y = 0; y < cap_h; y++) {
+        for (x = 0; x < cap_w; x++) {
+            const uint8_t* blk = cap_buf + ((size_t)(y >> 2) * (cap_w >> 2) + (x >> 2)) * 64;
+            int i = ((y & 3) << 2 | (x & 3)) * 2;
+            out[y * cap_w + x] = (uint32_t)blk[i + 1] << 16 | (uint32_t)blk[32 + i] << 8 | blk[32 + i + 1];
+        }
+    }
+    *w = cap_w, *h = cap_h;
+    return 1;
+}
+
 /* ---- the frames in flight: drawn by the GPU while the game makes the next, shown at the retrace after ---- */
 static void* volatile gx_shown;     /* on screen, or set to be at the next retrace */
 static void* volatile gx_ready;     /* finished by the GPU: put on screen at the next retrace */
@@ -732,6 +762,10 @@ static void gx_wait(void) {
         GX_WaitDrawDone();
         gx_pending = 0;
     }
+}
+
+static void gx_wait_public(void) {
+    gx_wait();
 }
 
 /* the GPU done with the frame just sent: its frame buffer (NULL before the first) */
@@ -840,6 +874,22 @@ void rd_gx_present(void** xfbs, int nxfb) {
     GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
     GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
     GX_SetColorUpdate(GX_TRUE);
+    if (cap_req) {
+        extern void* host_mem2_alloc(size_t bytes);
+        cap_req = 0;
+        cap_w = mode->fbWidth, cap_h = mode->efbHeight;
+        if (cap_buf == NULL) {
+            void* m = host_mem2_alloc(640u * 528u * 4u + 32);
+            cap_buf = m ? (uint8_t*)(((uintptr_t)m + 31) & ~(uintptr_t)31) : NULL;
+        }
+        if (cap_buf != NULL) {
+            GX_SetTexCopySrc(0, 0, (u16)cap_w, (u16)cap_h);
+            GX_SetTexCopyDst((u16)cap_w, (u16)cap_h, GX_TF_RGBA8, GX_FALSE);
+            GX_CopyTex(cap_buf, GX_FALSE);
+            GX_PixModeSync();
+            cap_ready = 1;
+        }
+    }
     GX_CopyDisp(xfb, GX_TRUE);
     gx_drawing = xfb;
     gx_final = 1;
