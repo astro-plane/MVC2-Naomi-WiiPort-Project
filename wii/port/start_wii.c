@@ -51,9 +51,24 @@ static void* mem2_alloc(size_t bytes) {
     size_t n = (bytes + 31) & ~(size_t)31;
     M2 **pp, *b;
     uintptr_t lo;
-    for (pp = &m2_free_list; (b = *pp) != NULL; pp = &b->next) {
-        if (b->size >= n && b->size < n + n / 2 + 4096) {
-            *pp = b->next;
+    {
+        /* the smallest freed block that fits; a big remainder is split off and stays free */
+        M2 **best = NULL;
+        for (pp = &m2_free_list; (b = *pp) != NULL; pp = &b->next) {
+            if (b->size >= n && (best == NULL || b->size < (*best)->size)) {
+                best = pp;
+            }
+        }
+        if (best != NULL) {
+            b = *best;
+            *best = b->next;
+            if (b->size >= n + sizeof(M2) + 4096) {
+                M2* r = (M2*)((uint8_t*)(b + 1) + n);
+                r->size = b->size - n - sizeof(M2);
+                r->next = m2_free_list;
+                m2_free_list = r;
+                b->size = n;
+            }
             return (void*)(b + 1);
         }
     }
@@ -72,6 +87,16 @@ static void* mem2_alloc(size_t bytes) {
     b->size = n;
     b->next = NULL;
     return (void*)(b + 1);
+}
+
+/* words in the game's RAM above 16 MB that are not zero: 0 means the program never writes there */
+unsigned host_upper_ram_used(void) {
+    const volatile uint32_t* a = (const volatile uint32_t*)(uintptr_t)(NAOMI_RAM_BASE + 0x01000000u);
+    unsigned i, n = 0, words = (NAOMI_RAM_SIZE - 0x01000000u) / 4;
+    for (i = 0; i < words; i++) {
+        n += a[i] != 0;
+    }
+    return n;
 }
 
 /* for blocks that must not come out of the libc heap (the GX texture pool) */
