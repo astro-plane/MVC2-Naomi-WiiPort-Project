@@ -1,0 +1,32 @@
+diff --git a/src/sprite.c b/src/sprite.c
+index e915869..673f4e2 100644
+--- a/src/sprite.c
++++ b/src/sprite.c
+@@ -293,6 +293,27 @@ int sprite_tex_set( PLAYER_WORK *w )
+ 			n = size / bytes ;
+ 			pos = tile_row_tbl[ny] ;
+ 		}
++#ifdef WII_BE
++		{
++			/* a cell whose tiles the position tables cannot place: log each size once */
++			static short seen[64][2] ;
++			static int nseen ;
++			int nar = ( cw <= ch ) ? cw : ch ;
++			int lng = ( cw <= ch ) ? ch : cw ;
++			int bad = ( lng % tile_size ) != 0 || size % bytes != 0 ;
++			if( tile_size == 32 && ( nar % 32 != 0 || ( nar / 32 & ( nar / 32 - 1 ) ) != 0 || nar / 32 > 16 ) ) bad = 1 ;
++			if( n > 1 && pos == tile_col_tbl[0] ) bad = 1 ;
++			if( bad ){
++				int q ;
++				for( q = 0 ; q < nseen ; q ++ ) if( seen[q][0] == cw && seen[q][1] == ch ) break ;
++				if( q == nseen && nseen < 64 ){
++					extern void host_log( const char *fmt, ... ) ;
++					seen[nseen][0] = cw ; seen[nseen][1] = ch ; nseen ++ ;
++					host_log( "irregular cell %dx%d: type %d spr %d part %d tile %d n %d", cw, ch, w->load_type, w->spr_no, PART( p )->no, tile_size, n ) ;
++				}
++			}
++		}
++#endif
+ 		if( tile_cnt + n > 0x180 ) return -1 ;
+ 		for( j = 0 ; j < n ; j ++ ){
+ 			nlSpriteChangePalette( tex, col ) ;
