@@ -575,10 +575,14 @@ static void read_input(void) {
     /* a coin: Z, or the remote's - and + together are buttons, so HOME... : Z only on the pad, the remote's 1+2 */
     if ((pad & PAD_TRIGGER_Z) && !(last_pad & PAD_TRIGGER_Z)) coin = 1;
     if ((wp & WPAD_BUTTON_1) && (wp & WPAD_BUTTON_2) && !((last_wp & WPAD_BUTTON_1) && (last_wp & WPAD_BUTTON_2))) coin = 1;
-    {   /* a snapshot (snap_frame): the pad's C-stick pushed, or the remote's A and B together, on the press */
+    {   /* a snapshot (snap_frame): the Classic Controller's right stick, the pad's C-stick, or the remote's A and B, on the press */
         static int snap_was;
         int sx = PAD_SubStickX(0), sy = PAD_SubStickY(0);
         int snap = sx > 60 || sx < -60 || sy > 60 || sy < -60 || (wp & (WPAD_BUTTON_A | WPAD_BUTTON_B)) == (WPAD_BUTTON_A | WPAD_BUTTON_B);
+        {   /* or the Classic Controller's right stick pushed */
+            WPADData* wd = WPAD_Data(0);
+            if (wd != NULL && wd->exp.type == WPAD_EXP_CLASSIC && wd->exp.classic.rjs.mag > 0.6f) snap = 1;
+        }
         if (snap && !snap_was) snap_req = 1;
         snap_was = snap;
     }
