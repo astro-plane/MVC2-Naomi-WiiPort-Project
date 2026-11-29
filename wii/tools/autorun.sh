@@ -23,7 +23,7 @@ DUMP="$HOME/Library/Application Support/Dolphin/Dump/Frames"
 mkdir -p "$DUMP" "$HOME/mvc2-wii/dump"
 touch /tmp/mvc2.start
 /Applications/Dolphin.app/Contents/MacOS/Dolphin -e "$PWD/build-wii/mvc2wii.dol" \
-    -C Dolphin.Movie.DumpFrames=True -C Dolphin.Movie.DumpFramesSilent=True &
+    -C Dolphin.Movie.DumpFrames=True -C Dolphin.Movie.DumpFramesSilent=True -C Dolphin.Interface.ConfirmStop=False &
 DPID=$!
 sleep "$SECS"
 osascript -e 'tell application "Dolphin" to quit' >/dev/null 2>&1
