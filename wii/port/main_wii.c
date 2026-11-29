@@ -337,6 +337,18 @@ static void to_xfb(const uint32_t* src, uint32_t* dst, int w, int h, int dst_wor
 
 static void read_input(void);
 
+/* "renderer = soft" in mvc2.cfg: the software renderer (rd_soft.c) instead of GX, to tell the GPU's faults from the game's */
+extern const char* config_get(const char* key);
+static int use_soft(void) {
+    static int soft = -1;
+    if (soft < 0) {
+        const char* r = config_get("renderer");
+        soft = r != NULL && strcmp(r, "soft") == 0;
+        host_log("renderer: %s", soft ? "software (mvc2.cfg)" : "GX");
+    }
+    return soft;
+}
+
 /* where a frame's time goes: the game's own work, the disc reads inside it, the sound, the drawing, the wait for the screen
    (logged every 600 frames: average and worst, in microseconds) */
 typedef struct { uint64_t sum, worst; } PROF;
@@ -372,16 +384,19 @@ void host_present(void) {
         return;
     }
 #ifdef WII_GX
-    rd_gx_present(xfb, 3);         /* shown by the retrace once the GPU is done (rd_gx.c) */
-#else
-    rd_end_frame(frame, RD_WIDTH);
-    draw_overlay(frame);
-    to_xfb(frame, xfb[cur], RD_WIDTH, RD_HEIGHT, rmode->fbWidth / 2);
-    DCFlushRange(xfb[cur], VIDEO_GetFrameBufferSize(rmode));
-    VIDEO_SetNextFramebuffer(xfb[cur]);
-    VIDEO_Flush();
-    cur ^= 1;
+    if (!use_soft()) {
+        rd_gx_present(xfb, 3);     /* shown by the retrace once the GPU is done (rd_gx.c) */
+    } else
 #endif
+    {
+        rd_end_frame(frame, RD_WIDTH);
+        draw_overlay(frame);
+        to_xfb(frame, xfb[cur], RD_WIDTH, RD_HEIGHT, rmode->fbWidth / 2);
+        DCFlushRange(xfb[cur], VIDEO_GetFrameBufferSize(rmode));
+        VIDEO_SetNextFramebuffer(xfb[cur]);
+        VIDEO_Flush();
+        cur ^= 1;
+    }
     t_end = gettime();
     VIDEO_WaitVSync();
     {

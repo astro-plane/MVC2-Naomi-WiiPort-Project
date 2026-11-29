@@ -1,0 +1,81 @@
+diff --git a/src/hit.c b/src/hit.c
+index 2e67123..0f30082 100644
+--- a/src/hit.c
++++ b/src/hit.c
+@@ -30,6 +30,60 @@ static void pl_hit_ck( void );
+ static void push_ck_all( void );
+ static void push_ck( PLAYER_WORK *pl_w, PLAYER_WORK *em );
+ 
++#ifdef WII_BE
++/* the shots' and effects' attacks, by character and attack: the first check of each with its boxes, its first hit
++   with the damage, and how many checks and hits it had (a line each 600 checks) */
++extern void host_log( const char *fmt, ... ) ;
++static struct { Uint16 key ; Uint16 hits ; Uint32 checks ; } shot_seen[256] ;
++static int shot_n, shot_lines ;
++static int shot_find( PLAYER_WORK *at_w )
++{
++	Uint16 key = ( Uint16 )( at_w->pl_type << 8 | ( at_w->atck_no & 0x7f ) ) ;
++	int i ;
++	for( i = 0 ; i < shot_n ; i ++ ) if( shot_seen[i].key == key ) return i ;
++	if( shot_n == 256 ) return -1 ;
++	shot_seen[shot_n].key = key ;
++	shot_seen[shot_n].hits = 0 ;
++	shot_seen[shot_n].checks = 0 ;
++	return shot_n ++ ;
++}
++static void shot_check_log( PLAYER_WORK *at_w, PLAYER_WORK *dm_w )
++{
++	int i ;
++	FRAME_BOX *ab = at_w->frame_box ;
++	if( at_w->work_kind == 0 || ( i = shot_find( at_w ) ) < 0 ) return ;
++	if( shot_seen[i].checks ++ == 0 && shot_lines ++ < 500 ){
++		HIT_BOX *b = ( ab->atck_box & 0x1fff ) ? &at_w->hit_box_tbl[ab->atck_box & 0x1fff] : 0 ;
++		FRAME_BOX *db = dm_w->frame_box ;
++		host_log( "shot check: pl %02x kind %d atck %02x flag %02x box %d/%d (frame_box #%d) atk[%d %d %d %d] at %.0f,%.0f scale %.2f,%.2f | target body %d %d %d %d at %.0f,%.0f",
++			at_w->pl_type, at_w->work_kind, at_w->atck_no & 0x7f, at_w->atck_flag, ab->atck_box & 0x1fff, ab->atck_box2,
++			( int )( ab - at_w->frame_box_tbl ), b ? b->x : 0, b ? b->w : 0, b ? b->y : 0, b ? b->h : 0,
++			( double )at_w->pos.x, ( double )at_w->pos.y, ( double )at_w->scale.x, ( double )at_w->scale.y,
++			db->body_box0 & 0x1fff, db->body_box1 & 0x1fff, db->body_box2 & 0x1fff, db->body_box3 & 0x1fff,
++			( double )dm_w->pos.x, ( double )dm_w->pos.y ) ;
++	}
++	if( shot_seen[i].checks % 600 == 0 && shot_lines ++ < 500 ){
++		host_log( "shot count: pl %02x atck %02x %u checks, %u hits", at_w->pl_type, at_w->atck_no & 0x7f, shot_seen[i].checks, shot_seen[i].hits ) ;
++	}
++}
++static void shot_hit_log( PLAYER_WORK *at_w, PLAYER_WORK *dm_w )
++{
++	int i ;
++	if( at_w->work_kind == 0 || ( i = shot_find( at_w ) ) < 0 ) return ;
++	if( shot_seen[i].hits ++ == 0 && shot_lines ++ < 500 ){
++		HIT_DATA *hd = at_w->hit_data_tbl + ( at_w->atck_no & 0x7f ) ;
++		host_log( "shot hit: pl %02x atck %02x on pl %02x box %d: damage %d type %02x kind %02x hit_stop %d (hit_data %p, flag %02x)",
++			at_w->pl_type, at_w->atck_no & 0x7f, dm_w->pl_type, dm_w->hit_box_no, hd->damage, hd->damage_type,
++			hd->atck_kind, hd->hit_stop, ( void * )at_w->hit_data_tbl, at_w->atck_flag ) ;
++	}
++}
++#define SHOT_CHECK( a, d )	shot_check_log( a, d )
++#define SHOT_HIT( a, d )	shot_hit_log( a, d )
++#else
++#define SHOT_CHECK( a, d )
++#define SHOT_HIT( a, d )
++#endif
++
+ /****************************************************************/
+ void hit_ck0( void )
+ {
+@@ -81,6 +135,7 @@ static void hit_ck_work( PLAYER_WORK *at_w, PLAYER_WORK *dm_w )
+ 	hit_len2 = 0.0f ;
+ 	hit_len3 = 0.0f ;
+ 	ab = at_w->frame_box ;
++	SHOT_CHECK( at_w, dm_w ) ;
+ 	if( ( no = ab->atck_box & mask ) ){
+ 		hit_box_ck_all( at_w, dm_w, no ) ;
+ 		if( dm_w->hit_box_no ){
+@@ -170,6 +225,7 @@ static void hit_set( PLAYER_WORK *at_w, PLAYER_WORK *dm_w, Uint16 no )
+ 	dm_w->hit_box_no = type ;
+ 	dm_w->dm_box_no = box ;
+ 	hit_data_set( at_w, dm_w ) ;
++	SHOT_HIT( at_w, dm_w ) ;
+ }
+ 
+ /*==============================================================*/
