@@ -1,0 +1,24 @@
+diff --git a/ports/port/dc/dc_gd.c b/ports/port/dc/dc_gd.c
+index 6ec1180..bae0e44 100644
+--- a/ports/port/dc/dc_gd.c
++++ b/ports/port/dc/dc_gd.c
+@@ -20,7 +20,7 @@
+ FRAME_LOG fl;
+ 
+ /* the 3DS, the PSP and the MiSTer read the disc on a thread of their own (host_read_start and the rest) */
+-#if defined(__3DS__) || defined(__PSP__) || defined(MVC2_MISTER)
++#if defined(__3DS__) || defined(__PSP__) || defined(MVC2_MISTER) || defined(MVC2_WII)
+ #define GD_READER 1
+ #endif
+ 
+@@ -786,8 +786,8 @@ void dc_file_let_go(DC_FILE* d) {
+         __atomic_sub_fetch(&files_open, 1, __ATOMIC_RELAXED);
+     }
+ }
+-#elif defined(MVC2_MISTER)
+-/* the MiSTer keeps any number of files open */
++#elif defined(MVC2_MISTER) || defined(MVC2_WII)
++/* the MiSTer keeps any number of files open (and the Wii reads the disc image, one handle) */
+ int dc_file_has_handle(const DC_FILE* d) {
+     (void)d;
+     return 0;

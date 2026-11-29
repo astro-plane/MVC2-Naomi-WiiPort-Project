@@ -26,7 +26,7 @@
 #include "frame_log.h"
 #endif
 
-static void* xfb[2];
+static void* xfb[3];
 static GXRModeObj* rmode;
 static int cur;
 static uint32_t* frame;
@@ -251,6 +251,9 @@ static void draw_overlay(uint32_t* f) {
 void wii_stop(const char* title, const char* what, unsigned long n) {
     host_log("%s: %s (%lu)", title, what, n);
     host_log_flush();
+#ifdef WII_GX
+    rd_gx_stop(xfb[0]);             /* the console's frame buffer back on screen */
+#endif
     printf("\n%s: %s (%lu)\n", title, what, n);
     show_log_tail(14);
     printf("\nHOME to exit\n");
@@ -296,9 +299,11 @@ static void video_start(void) {
     }
     xfb[0] = SYS_AllocateFramebuffer(rmode);
     xfb[1] = SYS_AllocateFramebuffer(rmode);
+    xfb[2] = SYS_AllocateFramebuffer(rmode);    /* GX: one on screen, one waiting for the retrace, one being drawn */
     VIDEO_Configure(rmode);
     VIDEO_ClearFrameBuffer(rmode, xfb[0], COLOR_BLACK);
     VIDEO_ClearFrameBuffer(rmode, xfb[1], COLOR_BLACK);
+    VIDEO_ClearFrameBuffer(rmode, xfb[2], COLOR_BLACK);
     console_init(xfb[0], 20, 20, rmode->fbWidth, rmode->xfbHeight, rmode->fbWidth * VI_DISPLAY_PIX_SZ);
     VIDEO_SetNextFramebuffer(xfb[0]);
     VIDEO_SetBlack(FALSE);
@@ -367,16 +372,16 @@ void host_present(void) {
         return;
     }
 #ifdef WII_GX
-    rd_gx_present(xfb[cur]);
+    rd_gx_present(xfb, 3);         /* shown by the retrace once the GPU is done (rd_gx.c) */
 #else
     rd_end_frame(frame, RD_WIDTH);
     draw_overlay(frame);
     to_xfb(frame, xfb[cur], RD_WIDTH, RD_HEIGHT, rmode->fbWidth / 2);
     DCFlushRange(xfb[cur], VIDEO_GetFrameBufferSize(rmode));
-#endif
     VIDEO_SetNextFramebuffer(xfb[cur]);
     VIDEO_Flush();
     cur ^= 1;
+#endif
     t_end = gettime();
     VIDEO_WaitVSync();
     {

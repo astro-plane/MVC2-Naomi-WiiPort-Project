@@ -371,6 +371,17 @@ static void seek_test(void) {
 
 int start_game(void) {
     setenv("MVC2_TRACE_GD", "1", 1);
+    {   /* the disc read on the reader's thread while the game's frames go on (wii_reader.c): "reader = off" in mvc2.cfg for none */
+        const char* r = config_get("reader");
+        if (r == NULL || strcmp(r, "off") != 0) {
+            setenv("MVC2_GD_ASYNC", "1", 1);    /* the game's requested reads (the loads behind the menus and fights) */
+            setenv("MVC2_GD_AHEAD", "1", 1);    /* a models file's textures read ahead */
+            setenv("MVC2_GD_NEXT", "1", 1);     /* the menus' big textures read ahead after the files before them */
+        } else {
+            setenv("MVC2_ADX_AHEAD", "0", 1);
+        }
+        host_log("disc reader: %s", r != NULL && strcmp(r, "off") == 0 ? "off (mvc2.cfg)" : "on");
+    }
     {   /* the software renderer's quality words (half, fast, nofog, nosort, lite): "quality=exact" in mvc2.cfg for none */
         const char* q = config_get("quality");
         rd_quality(q != NULL ? q : "half fast");

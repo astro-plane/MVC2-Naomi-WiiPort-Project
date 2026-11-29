@@ -228,16 +228,6 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
         conv_level(src->format, k == 0 ? src->texels : src->mip[k], lw, lh, out + at);
         at += level_bytes(src->format, lw, lh);
     }
-    {
-        /* a texture whose every byte is zero is a source nobody had filled yet: say so, a few times */
-        static unsigned blank_told;
-        size_t z;
-        for (z = 0; z < bytes && out[z] == 0; z++) {
-        }
-        if (z == bytes && w >= 16 && blank_told++ < 40) {
-            host_log("rd_gx: blank texture %dx%d fmt %d levels %d serial %u (texture #%p)", w, h, src->format, levels, (unsigned)src->serial, (const void*)src);
-        }
-    }
     DCFlushRange(out, bytes);
     t->data = out;
     t->bytes = bytes;
@@ -694,13 +684,76 @@ void rd_gx_init(GXRModeObj* rm) {
     host_log("rd_gx: GX ready, %dx%d (efb %d), fifo %d KB", rm->fbWidth, rm->xfbHeight, rm->efbHeight, FIFO_SIZE / 1024);
 }
 
-void rd_gx_present(void* xfb) {
+/* ---- the frames in flight: drawn by the GPU while the game makes the next, shown at the retrace after ---- */
+static void* volatile gx_shown;     /* on screen, or set to be at the next retrace */
+static void* volatile gx_ready;     /* finished by the GPU: put on screen at the next retrace */
+static void* gx_drawing;            /* the frame buffer the GPU is drawing */
+static volatile int gx_final;       /* the next draw-done is the frame's last (not a TLUT wait's) */
+static int gx_pending, gx_hooked;
+
+static void gx_done_cb(void) {
+    if (gx_final) {
+        gx_final = 0;
+        gx_ready = gx_drawing;
+    }
+}
+
+static void gx_retrace_cb(u32 count) {
+    (void)count;
+    if (gx_ready != NULL) {
+        VIDEO_SetNextFramebuffer(gx_ready);
+        VIDEO_Flush();
+        gx_shown = gx_ready;
+        gx_ready = NULL;
+    }
+}
+
+static void gx_wait(void) {
+    if (gx_pending) {
+        GX_WaitDrawDone();
+        gx_pending = 0;
+    }
+}
+
+void rd_gx_stop(void* xfb) {
+    gx_wait();
+    if (gx_hooked) {
+        VIDEO_SetPreRetraceCallback(NULL);
+        GX_SetDrawDoneCallback(NULL);
+        gx_hooked = 0;
+    }
+    gx_ready = NULL;
+    VIDEO_SetNextFramebuffer(xfb);
+    VIDEO_Flush();
+    gx_shown = xfb;
+}
+
+void rd_gx_present(void** xfbs, int nxfb) {
+    void* xfb = NULL;
     int l, i;
     float lo = 1e30f, hi = 0.0f, range;
     unsigned tris = 0;
 
     if (!inited || tlut_pool == NULL || sortbuf == NULL) {
         return;
+    }
+    /* the last frame's GPU work done: its textures, TLUTs and frame buffer free to be used again */
+    gx_wait();
+    tlut_used = 0;
+    if (!gx_hooked) {
+        gx_shown = xfbs[0];
+        GX_SetDrawDoneCallback(gx_done_cb);
+        VIDEO_SetPreRetraceCallback(gx_retrace_cb);
+        gx_hooked = 1;
+    }
+    for (i = 0; i < nxfb; i++) {
+        if (xfbs[i] != gx_shown && xfbs[i] != gx_ready) {
+            xfb = xfbs[i];
+            break;
+        }
+    }
+    if (xfb == NULL) {
+        return;                 /* never with three: at most two are taken */
     }
     if (tex_failed) {
         tex_flush_all();
@@ -763,7 +816,9 @@ void rd_gx_present(void* xfb) {
     GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
     GX_SetColorUpdate(GX_TRUE);
     GX_CopyDisp(xfb, GX_TRUE);
-    GX_DrawDone();
-    tlut_used = 0;
+    gx_drawing = xfb;
+    gx_final = 1;
+    GX_SetDrawDone();           /* not waited for here: at the next frame's start */
+    gx_pending = 1;
     (void)tris;
 }

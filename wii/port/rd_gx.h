@@ -8,8 +8,12 @@
 
 /* once, after VIDEO_Configure: the GX pipe, and the frame buffer layout of rmode */
 void rd_gx_init(GXRModeObj* rmode);
-/* the lists the game filled this frame, drawn and copied into xfb (the call returns when the GPU is done) */
-void rd_gx_present(void* xfb);
+/* the lists the game filled this frame, drawn and copied into one of the n frame buffers (one neither on screen nor
+   waiting for the screen). The call returns once the commands are sent: the GPU draws while the game makes the next
+   frame, and the frame is put on screen at the first retrace after the GPU is done with it */
+void rd_gx_present(void** xfbs, int n);
+/* the GPU's work done and the screen left on xfb (the console's, for wii_stop) */
+void rd_gx_stop(void* xfb);
 
 size_t rd_gx_tex_bytes(void);                              /* what the GX texture cache holds */
 
