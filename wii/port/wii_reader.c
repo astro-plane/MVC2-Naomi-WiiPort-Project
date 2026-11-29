@@ -69,28 +69,7 @@ void host_disc_lock(int on) {
     LWP_MutexUnlock(disc_m);
 }
 
-int host_dir_list(const char* dir, void (*add)(const char* name, long size)) {
-    char path[1200];
-    struct dirent* e;
-    struct stat st;
-    DIR* d = opendir(dir);
-    if (d == NULL) {
-        return 0;
-    }
-    while ((e = readdir(d)) != NULL) {
-        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) {
-            continue;
-        }
-        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
-        if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) {
-            add(e->d_name, (long)st.st_size);
-        } else {
-            host_log("gd: %s is not a file, not listed", path);
-        }
-    }
-    closedir(d);
-    return 1;
-}
+/* host_dir_list: start_wii.c's */
 
 /* the reader woken: at most one wake held */
 static void wake(void) {
