@@ -65,9 +65,11 @@ static void* mem2_alloc(size_t bytes) {
         if (best != NULL) {
             b = *best;
             *best = b->next;
+            b->pad[0] = 0x55534544;         /* "USED" */
             if (b->size >= n + sizeof(M2) + 4096) {
                 M2* r = (M2*)((uint8_t*)(b + 1) + n);
                 r->size = b->size - n - sizeof(M2);
+                r->pad[0] = 0x46524545;     /* "FREE" */
                 r->next = m2_free_list;
                 m2_free_list = r;
                 b->size = n;
@@ -89,6 +91,7 @@ static void* mem2_alloc(size_t bytes) {
     b = (M2*)lo;
     b->size = n;
     b->next = NULL;
+    b->pad[0] = 0x55534544;
     return (void*)(b + 1);
 }
 
@@ -110,6 +113,14 @@ void __wrap_free(void* p) {
     uintptr_t a = (uintptr_t)p;
     if (m2_lo != 0 && a >= m2_lo + sizeof(M2) && a < m2_hi) {
         M2* b = (M2*)p - 1;
+        static unsigned bad;
+        if (b->pad[0] != 0x55534544) {
+            if (bad++ < 20) {
+                host_log("free of a MEM2 block that is not in use (%p, size %u, tag %08x): ignored", p, (unsigned)b->size, (unsigned)b->pad[0]);
+            }
+            return;
+        }
+        b->pad[0] = 0x46524545;
         b->next = m2_free_list;
         m2_free_list = b;
         return;
