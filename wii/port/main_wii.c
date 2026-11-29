@@ -48,6 +48,21 @@ void wii_say(const char* fmt, ...) {
     printf("\n");
 }
 
+/* Dolphin's Stop, or the console's power button, asks the game to leave: quit_req ends the main loop */
+static void power_cb(void) { quit_req = 1; }
+void host_log_flush(void);
+void host_log(const char* fmt, ...);
+
+/* leaving for good: back to the Homebrew Channel on a console; Dolphin has no loader to return to, so there the emulated
+   console is powered off, which ends the emulation (without this the emulator sat on a blank screen) */
+static void leave_now(void) {
+    host_log_flush();
+    if (IOS_Open("/dev/dolphin", 0) >= 0) {
+        SYS_ResetSystem(SYS_POWEROFF, 0, 0);
+    }
+    exit(0);
+}
+
 static void wait_home(void) {
     for (;;) {
         WPAD_ScanPads();
@@ -663,6 +678,8 @@ int main(int argc, char** argv) {
     printf("Marvel vs. Capcom 2 for the Wii\n\n");
     PAD_Init();
     WPAD_Init();
+    SYS_SetPowerCallback(power_cb);
+    WPAD_SetPowerButtonCallback((WPADShutdownCallback)power_cb);
     WPAD_SetDataFormat(WPAD_CHAN_0, WPAD_FMT_BTNS_ACC_IR);   /* with the expansion's buttons (Classic Controller) */
     if (!fat_start()) {
         wii_stop("No SD card", "could not mount it", 0);
@@ -717,6 +734,10 @@ int main(int argc, char** argv) {
     }
     host_stub_report();
     host_log("exit after %u frames", presented);
-    wii_stop("Stopped (quit pressed)", "the log tail is above", presented);
+    host_log("Stopped (quit pressed) after %u frames", presented);
+#ifdef WII_GX
+    rd_gx_stop(xfb[0]);
+#endif
+    leave_now();
     return 0;
 }
