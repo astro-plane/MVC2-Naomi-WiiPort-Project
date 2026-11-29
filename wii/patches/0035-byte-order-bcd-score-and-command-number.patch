@@ -1,0 +1,70 @@
+diff --git a/src/combo.c b/src/combo.c
+index 52bcc68..cc35a56 100644
+--- a/src/combo.c
++++ b/src/combo.c
+@@ -19,6 +19,13 @@ static Sint16 no_ko_bonus_tbl[5] = { 0x0000, 0x0030, 0x0060, 0x0090, 0x0100 } ;
+ /* the carry between the digits of a BCD sum */
+ static Sint8 bcd_carry ;
+ 
++/* the bytes of a word, lowest digits first, as the Dreamcast's memory holds them */
++#if defined( __BYTE_ORDER__ ) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++#define LB( i )	( ( i ) ^ 3 )
++#else
++#define LB( i )	( i )
++#endif
++
+ /****************************************************************/
+ /*			Counts one hit of ew's owner on dm_w				*/
+ /****************************************************************/
+@@ -253,15 +260,15 @@ void score_bcd_add( Uint32 *score, Uint32 hi, Uint32 lo )
+ 	bcd_carry = 0 ;
+ 	d = ( Uint8 * )score ;
+ 	s = ( Uint8 * )&lo ;
+-	d[0] = bcd_add( d[0], s[0] ) ;
+-	d[1] = bcd_add( d[1], s[1] ) ;
+-	d[2] = bcd_add( d[2], s[2] ) ;
+-	d[3] = bcd_add( d[3], s[3] ) ;
++	d[LB( 0 )] = bcd_add( d[LB( 0 )], s[LB( 0 )] ) ;
++	d[LB( 1 )] = bcd_add( d[LB( 1 )], s[LB( 1 )] ) ;
++	d[LB( 2 )] = bcd_add( d[LB( 2 )], s[LB( 2 )] ) ;
++	d[LB( 3 )] = bcd_add( d[LB( 3 )], s[LB( 3 )] ) ;
+ 	s = ( Uint8 * )&hi ;
+-	d[4] = bcd_add( d[4], s[0] ) ;
+-	d[5] = bcd_add( d[5], s[1] ) ;
+-	d[6] = bcd_add( d[6], s[2] ) ;
+-	d[7] = bcd_add( d[7], s[3] ) ;
++	d[LB( 4 )] = bcd_add( d[LB( 4 )], s[LB( 0 )] ) ;
++	d[LB( 5 )] = bcd_add( d[LB( 5 )], s[LB( 1 )] ) ;
++	d[LB( 6 )] = bcd_add( d[LB( 6 )], s[LB( 2 )] ) ;
++	d[LB( 7 )] = bcd_add( d[LB( 7 )], s[LB( 3 )] ) ;
+ 	if( score[1] > 0x999 ){
+ 		score[1] = 0x999 ;
+ 		score[0] = 0x99999999 ;
+@@ -328,10 +335,10 @@ void vital_bonus( Uint32 *hi, Uint32 *lo )
+ 				d = ( Uint8 * )lo ;
+ 				s = ( Uint8 * )&full ;
+ 				bcd_carry = 0 ;
+-				d[0] = bcd_add( d[0], s[0] ) ;
+-				d[1] = bcd_add( d[1], s[1] ) ;
+-				d[2] = bcd_add( d[2], s[2] ) ;
+-				d[3] = bcd_add( d[3], s[3] ) ;
++				d[LB( 0 )] = bcd_add( d[LB( 0 )], s[LB( 0 )] ) ;
++				d[LB( 1 )] = bcd_add( d[LB( 1 )], s[LB( 1 )] ) ;
++				d[LB( 2 )] = bcd_add( d[LB( 2 )], s[LB( 2 )] ) ;
++				d[LB( 3 )] = bcd_add( d[LB( 3 )], s[LB( 3 )] ) ;
+ 			}
+ 		}
+ 		*hi = *lo >> 12 ;
+diff --git a/src/pl_com.c b/src/pl_com.c
+index 5787f50..f2ff2e1 100644
+--- a/src/pl_com.c
++++ b/src/pl_com.c
+@@ -8,7 +8,7 @@
+ extern Sint16 air_dash_y_tbl[];
+ 
+ /* a command's move number, read as the low byte of com[2] */
+-#define COM_NO( com )	( ( Uint8 * )&( com )[2] )[0]
++#define COM_NO( com )	( ( Uint8 )( ( com )[2] & 0xff ) )
+ 
+ /* the frames more that a command's steps are waited for: the home game's option gives each side
+    some, but not over the network */
