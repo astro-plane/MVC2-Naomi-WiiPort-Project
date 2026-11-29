@@ -197,11 +197,40 @@ void wii_stop(const char* title, const char* what, unsigned long n) {
 }
 
 /* ---- video ---- */
+static int fat_up;
+static int fat_start(void) {
+    if (!fat_up) {
+        fat_up = fatInitDefault();
+    }
+    return fat_up;
+}
+
+/* "video = 240p" in sd:/mvc2/mvc2.cfg: 640x240, progressive, the 240-line mode of older consoles (half the lines to
+   draw and send, and the scaling is the TV's own) */
+static int want_240p(void) {
+    char line[200];
+    FILE* f;
+    int yes = 0;
+    if (!fat_start() || (f = fopen(WII_HOME "/mvc2.cfg", "r")) == NULL) {
+        return 0;
+    }
+    while (fgets(line, sizeof line, f) != NULL) {
+        if (line[0] != '#' && strstr(line, "video") != NULL && strstr(line, "240") != NULL) {
+            yes = 1;
+        }
+    }
+    fclose(f);
+    return yes;
+}
+
 static void video_start(void) {
     VIDEO_Init();
     rmode = VIDEO_GetPreferredMode(NULL);
     if (VIDEO_GetCurrentTvMode() == VI_PAL) {
         rmode = &TVEurgb60Hz480IntDf;                /* the game runs at 60 */
+    }
+    if (want_240p()) {
+        rmode = VIDEO_GetCurrentTvMode() == VI_PAL ? &TVEurgb60Hz240Ds : &TVNtsc240Ds;
     }
     xfb[0] = SYS_AllocateFramebuffer(rmode);
     xfb[1] = SYS_AllocateFramebuffer(rmode);
@@ -441,7 +470,7 @@ int main(int argc, char** argv) {
     PAD_Init();
     WPAD_Init();
     WPAD_SetDataFormat(WPAD_CHAN_0, WPAD_FMT_BTNS_ACC_IR);   /* with the expansion's buttons (Classic Controller) */
-    if (!fatInitDefault()) {
+    if (!fat_start()) {
         wii_stop("No SD card", "could not mount it", 0);
     }
     mkdir(WII_HOME, 0777);
