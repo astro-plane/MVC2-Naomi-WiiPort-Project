@@ -55,6 +55,7 @@ extern void* host_mem2_alloc(size_t bytes);
 static uint8_t* tex_pool;
 static size_t tex_pool_used;
 static unsigned tex_fail_log;
+static int tex_pool_tried;
 static TEX* bucket[NBUCKET];
 static size_t tex_bytes;
 size_t rd_gx_tex_bytes(void) { return tex_bytes; }
@@ -201,6 +202,12 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
     }
     t->pal = src->format == RD_PAL4 ? 4 : src->format == RD_PAL8 ? 8 : 0;
     t->fmt = t->pal == 4 ? GX_TF_CI4 : t->pal == 8 ? GX_TF_CI8 : src->format == RD_RGB565 ? GX_TF_RGB565 : GX_TF_RGB5A3;
+    if (tex_pool == NULL && !tex_pool_tried) {
+        /* taken on first use: at init the game's RAM isn't mapped yet and MEM2 below its end is still free to hand out */
+        void* m = host_mem2_alloc(TEX_BUDGET + 32);
+        tex_pool_tried = 1;
+        tex_pool = m ? (uint8_t*)(((uintptr_t)m + 31) & ~(uintptr_t)31) : NULL;
+    }
     if (t->data != NULL && t->bytes == bytes) {
         out = t->data;                      /* same size as before: the texels are rewritten in place */
         tex_bytes -= t->bytes;
@@ -672,11 +679,6 @@ void rd_gx_init(GXRModeObj* rm) {
     GX_SetCurrentMtx(GX_PNMTX0);
 
     tlut_pool = memalign(32, TLUT_POOL);
-    tex_pool = host_mem2_alloc(TEX_BUDGET + 32);
-    tex_pool = (uint8_t*)(((uintptr_t)tex_pool + 31) & ~(uintptr_t)31);
-    if (tex_pool == (uint8_t*)(uintptr_t)0x0 + 0 || (uintptr_t)tex_pool < 32) {
-        tex_pool = NULL;
-    }
     sortbuf = (SORT_KEY*)malloc(sizeof(SORT_KEY) * RD_MAX_TRIS);
     inited = 1;
     host_log("rd_gx: GX ready, %dx%d (efb %d), fifo %d KB", rm->fbWidth, rm->xfbHeight, rm->efbHeight, FIFO_SIZE / 1024);
