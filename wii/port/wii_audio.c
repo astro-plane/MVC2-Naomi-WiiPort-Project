@@ -18,7 +18,7 @@
 #define BLOCK_FRAMES 512                        /* a DMA block: 10.7 ms */
 #define BLOCK_BYTES (BLOCK_FRAMES * 4)
 #define RING_FRAMES 8192                        /* a power of two */
-#define TARGET_FRAMES (BLOCK_FRAMES * 8)        /* the level the ring is kept near */
+#define TARGET_FRAMES (BLOCK_FRAMES * 4)        /* the level the ring is kept near */
 
 static uint8_t dma[2][BLOCK_BYTES] __attribute__((aligned(32)));
 static int16_t ring[RING_FRAMES * 2];
