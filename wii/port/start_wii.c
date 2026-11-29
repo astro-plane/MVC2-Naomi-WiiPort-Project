@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <gccore.h>
 #include <malloc.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,14 +38,52 @@ int naomi_map_ram(void) {
 }
 
 /* ---- allocation: libogc's heap (MEM1), then MEM2 above the game's RAM, which is never given back ---- */
+/* MEM2 blocks carry a 32-byte header with their size; free() (wrapped) puts them on a list that later asks reuse */
+typedef struct M2 {
+    size_t size;                /* the block's bytes after the header */
+    struct M2* next;            /* in the free list */
+    uint32_t pad[6];
+} M2;
+static M2* m2_free_list;
+static uintptr_t m2_lo, m2_hi;  /* the range the bump has handed out of */
+
 static void* mem2_alloc(size_t bytes) {
-    uintptr_t lo = ((uintptr_t)SYS_GetArena2Lo() + 31) & ~(uintptr_t)31;
     size_t n = (bytes + 31) & ~(size_t)31;
-    if (lo > (uintptr_t)SYS_GetArena2Hi() || n > (uintptr_t)SYS_GetArena2Hi() - lo) {   /* not lo + n: that wraps */
+    M2 **pp, *b;
+    uintptr_t lo;
+    for (pp = &m2_free_list; (b = *pp) != NULL; pp = &b->next) {
+        if (b->size >= n && b->size < n + n / 2 + 4096) {
+            *pp = b->next;
+            return (void*)(b + 1);
+        }
+    }
+    lo = ((uintptr_t)SYS_GetArena2Lo() + 31) & ~(uintptr_t)31;
+    if (lo > (uintptr_t)SYS_GetArena2Hi() || n + sizeof(M2) > (uintptr_t)SYS_GetArena2Hi() - lo) {   /* not lo + n: that wraps */
         return NULL;
     }
-    SYS_SetArena2Lo((void*)(lo + n));
-    return (void*)lo;
+    SYS_SetArena2Lo((void*)(lo + sizeof(M2) + n));
+    if (m2_lo == 0 || lo < m2_lo) {
+        m2_lo = lo;
+    }
+    if (lo + sizeof(M2) + n > m2_hi) {
+        m2_hi = lo + sizeof(M2) + n;
+    }
+    b = (M2*)lo;
+    b->size = n;
+    b->next = NULL;
+    return (void*)(b + 1);
+}
+
+extern void __real_free(void* p);
+void __wrap_free(void* p) {
+    uintptr_t a = (uintptr_t)p;
+    if (m2_lo != 0 && a >= m2_lo + sizeof(M2) && a < m2_hi) {
+        M2* b = (M2*)p - 1;
+        b->next = m2_free_list;
+        m2_free_list = b;
+        return;
+    }
+    __real_free(p);
 }
 
 void* host_try_malloc(size_t bytes) {
