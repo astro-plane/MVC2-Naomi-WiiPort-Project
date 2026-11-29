@@ -11,4 +11,6 @@ void rd_gx_init(GXRModeObj* rmode);
 /* the lists the game filled this frame, drawn and copied into xfb (the call returns when the GPU is done) */
 void rd_gx_present(void* xfb);
 
+size_t rd_gx_tex_bytes(void);                              /* what the GX texture cache holds */
+
 #endif

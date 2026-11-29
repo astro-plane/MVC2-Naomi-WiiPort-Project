@@ -29,6 +29,11 @@ static GXRModeObj* rmode;
 static int cur;
 static uint32_t* frame;
 static HOST_INPUT input;
+#ifdef WII_GX
+#define GX_TEX_BYTES() rd_gx_tex_bytes()
+#else
+#define GX_TEX_BYTES() 0
+#endif
 static unsigned presented;
 static int quit_req;
 
@@ -414,6 +419,12 @@ int main(int argc, char** argv) {
             naomi_run_frame();
             if (n == 600 || n == 1500) {
                 host_stub_report();
+            }
+            if (n % 300 == 0) {
+                struct mallinfo mi = mallinfo();
+                host_log("memory: heap %u KB used, %u KB free in it; arena1 %u KB left; arena2 %u KB left; GX textures %u KB", (unsigned)(mi.uordblks >> 10),
+                         (unsigned)(mi.fordblks >> 10), (unsigned)(((u32)SYS_GetArena1Hi() - (u32)SYS_GetArena1Lo()) >> 10),
+                         (unsigned)(((u32)SYS_GetArena2Hi() - (u32)SYS_GetArena2Lo()) >> 10), (unsigned)(GX_TEX_BYTES() >> 10));
             }
             if (++n % 60 == 0 || n < 5) {
                 host_log("heartbeat: loop %u, presented %u, %u ms", n, presented, (unsigned)ticks_to_millisecs(gettime() - t0));

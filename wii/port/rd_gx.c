@@ -52,6 +52,7 @@ typedef struct TEX {
 #define TEX_BUDGET (12u * 1024 * 1024)
 static TEX* bucket[NBUCKET];
 static size_t tex_bytes;
+size_t rd_gx_tex_bytes(void) { return tex_bytes; }
 static int tex_failed;      /* an allocation failed this frame: the cache is emptied at the next */
 
 static uint16_t to_5a3(int fmt, unsigned p) {
