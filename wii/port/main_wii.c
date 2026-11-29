@@ -351,25 +351,42 @@ static int stack_ok(u32 a) {
     return (a & 3) == 0 && ((a >= 0x80000000u && a < 0x81800000u) || (a >= 0x90000000u && a < 0x94000000u));
 }
 
-static void crash_log(unsigned exid, PPCContext* c) {
-    u32 dar, dsisr, sp = c->gpr[1];
-    int k;
+/* An exception: run on a stack of our own (the game's may be the fault), and park what happened in registers where a
+   paused Dolphin shows it: r20 pc, r21 lr, r22 dar, r23 dsisr, r24 the stack pointer at the fault, r25 the exception
+   number, r26 ctr, r27 r3, r28 the caller of the caller (back chain's lr), r29 srr1. No I/O: the SD card needs
+   interrupts, which an exception handler doesn't have. */
+unsigned char crash_stack[8192] __attribute__((aligned(16)));
+void* crash_stack_top = crash_stack + sizeof crash_stack - 32;
+
+void crash_c(unsigned exid, PPCContext* c) {
+    register u32 pc __asm__("r20") = (u32)c->pc;
+    register u32 lr __asm__("r21") = (u32)c->lr;
+    register u32 dar __asm__("r22");
+    register u32 dsisr __asm__("r23");
+    register u32 sp __asm__("r24") = (u32)c->gpr[1];
+    register u32 id __asm__("r25") = exid;
+    register u32 ctr __asm__("r26") = (u32)c->ctr;
+    register u32 r3 __asm__("r27") = (u32)c->gpr[3];
+    register u32 up __asm__("r28") = 0;
+    register u32 msr __asm__("r29") = (u32)c->msr;
     __asm__ volatile("mfspr %0, 19" : "=r"(dar));
     __asm__ volatile("mfspr %0, 18" : "=r"(dsisr));
-    host_log("CRASH exception %u: pc %08x lr %08x ctr %08x msr %08x dar %08x dsisr %08x", exid, (unsigned)c->pc, (unsigned)c->lr,
-             (unsigned)c->ctr, (unsigned)c->msr, (unsigned)dar, (unsigned)dsisr);
-    host_log("  r0 %08x r1 %08x r3 %08x r4 %08x r5 %08x r6 %08x r7 %08x r8 %08x", (unsigned)c->gpr[0], (unsigned)c->gpr[1], (unsigned)c->gpr[3],
-             (unsigned)c->gpr[4], (unsigned)c->gpr[5], (unsigned)c->gpr[6], (unsigned)c->gpr[7], (unsigned)c->gpr[8]);
-    host_log("  r28 %08x r29 %08x r30 %08x r31 %08x", (unsigned)c->gpr[28], (unsigned)c->gpr[29], (unsigned)c->gpr[30], (unsigned)c->gpr[31]);
-    for (k = 0; k < 14 && stack_ok(sp); k++) {
+    if (stack_ok(sp)) {
         u32 next = *(volatile u32*)sp;
-        if (!stack_ok(next) || next <= sp) {
-            break;
+        if (stack_ok(next)) {
+            up = *(volatile u32*)(next + 4);
         }
-        host_log("  caller %08x (frame %08x)", (unsigned)*(volatile u32*)(next + 4), (unsigned)next);
-        sp = next;
+    }
+    __asm__ volatile("" : : "r"(pc), "r"(lr), "r"(dar), "r"(dsisr), "r"(sp), "r"(id), "r"(ctr), "r"(r3), "r"(up), "r"(msr));
+    for (;;) {
+        __asm__ volatile("");
     }
 }
+
+__asm__(".text\n.globl crash_tramp\ncrash_tramp:\n"
+        "lis 12, crash_stack_top@ha\n lwz 12, crash_stack_top@l(12)\n"
+        "li 0, 0\n stw 0, 0(12)\n mr 1, 12\n b crash_c\n");
+extern void crash_tramp(unsigned exid, PPCContext* c);
 
 int main(int argc, char** argv) {
     char* args[2] = { argc > 0 ? argv[0] : "mvc2", NULL };
@@ -386,7 +403,7 @@ int main(int argc, char** argv) {
     }
     mkdir(WII_HOME, 0777);
     log_start();
-    PPCExcptCurPanicFn = crash_log;
+    PPCExcptCurPanicFn = crash_tramp;
     host_log("Wii: video %dx%d, arena2 %p-%p", rmode->fbWidth, rmode->xfbHeight, SYS_GetArena2Lo(), SYS_GetArena2Hi());
     if (!naomi_map_ram()) {
         wii_stop("Memory", "the game's RAM could not be mapped at 0x0C000000", 0);
