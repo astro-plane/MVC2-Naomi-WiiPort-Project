@@ -1,0 +1,25 @@
+diff --git a/src/sprite.c b/src/sprite.c
+index 996ed6c..8000887 100644
+--- a/src/sprite.c
++++ b/src/sprite.c
+@@ -246,6 +246,20 @@ int sprite_tex_set( PLAYER_WORK *w )
+ 	while( cnt > i ){
+ 		if( w->col_flag == 0 ) col = ( PART( p )->attr & 0x3ff ) >> 4 ;
+ 		else col = ( w->col_no * 16 + PART( p )->attr & 0x3ff ) >> 4 ;
++#ifdef WII_BE
++		if( w->col_flag != 0 && ( col < w->col_no || col >= w->col_no + w->col_cnt ) ){
++			/* a part whose palette line lies outside the lines this fighter loaded */
++			static int seen[32][2] ;
++			static int nseen ;
++			int q ;
++			for( q = 0 ; q < nseen ; q ++ ) if( seen[q][0] == w->load_type && seen[q][1] == col ) break ;
++			if( q == nseen && nseen < 32 ){
++				extern void host_log( const char *fmt, ... ) ;
++				seen[nseen][0] = w->load_type ; seen[nseen][1] = col ; nseen ++ ;
++				host_log( "palette outside fighter: type %d spr %d part %d line %d (col_no %d cnt %d attr %x)", w->load_type, w->spr_no, PART( p )->no, col, w->col_no, w->col_cnt, PART( p )->attr ) ;
++			}
++		}
++#endif
+ 		cell = w->cell_adrs + LEW32( ( ( Sint32 * )w->cell_adrs )[PART( p )->no] ) ;
+ 		cell += 2 ;
+ 		cw = *cell ++ << 3 ;
