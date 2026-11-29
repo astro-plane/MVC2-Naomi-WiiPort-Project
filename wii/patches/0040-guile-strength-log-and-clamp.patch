@@ -1,0 +1,99 @@
+diff --git a/src/pl_com.c b/src/pl_com.c
+index f2ff2e1..851e768 100644
+--- a/src/pl_com.c
++++ b/src/pl_com.c
+@@ -2,6 +2,9 @@
+    combos, counters and snapbacks), the taunt, and the readers for motion, charge and button
+    commands. */
+ #include "player.h"
++#ifdef WII_BE
++extern void host_log( const char *fmt, ... ) ;
++#endif
+ #include "pl_act.h"
+ 
+ /* each character's least height for an air dash, in 256ths of 2.142857 */
+@@ -1099,6 +1102,9 @@ void com_sw_set( PLAYER_WORK *pl_w, COM_WORK *cw )
+ 	if( pl_w->cpu_flag ){
+ 		pl_w->atck_pk = pl_w->cpu_atck_pk ;
+ 		pl_w->atck_level = pl_w->cpu_atck_level ;
++#ifdef WII_BE
++		if( pl_w->cpu_atck_level > 1 ){ static int n ; if( n ++ < 40 ) host_log( "cpu atck_level %d: pl %02x sp_no %d", pl_w->cpu_atck_level, pl_w->pl_type, pl_w->cpu_sp_no ) ; }
++#endif
+ 		pl_w->atck_lever = pl_w->cpu_atck_lever ;
+ 		return ;
+ 	}
+diff --git a/src/s_pl02.c b/src/s_pl02.c
+index df2a5e3..dce18f3 100644
+--- a/src/s_pl02.c
++++ b/src/s_pl02.c
+@@ -1,6 +1,9 @@
+ /* Guile (character 02): command checks, normal attacks, appearance, win and lose poses, special
+    moves and hyper combos, throws and the partner moves. */
+ #include "player.h"
++#ifdef WII_BE
++extern void host_log( const char *fmt, ... ) ;
++#endif
+ #include "pl_char.h"
+ #include "pl_color.h"
+ #include "pl02_def.h"
+@@ -1266,7 +1269,10 @@ static void smr_start( PLAYER_WORK *pl_w )
+ 	if( !pl_w->cg_type ){
+ 		pl_w->routine_2 ++ ;
+ 		spd = smr_spd ;
+-		spd += pl_w->atck_level ;
++#ifdef WII_BE
++		{ static int n ; if( n ++ < 30 ) host_log( "guile smr: atck_level %d cpu %d sp_no %d routine %d/%d", pl_w->atck_level, pl_w->cpu_flag, pl_w->cpu_sp_no, pl_w->routine_1, pl_w->routine_2 ) ; }
++#endif
++		spd += pl_w->atck_level < 2 ? pl_w->atck_level : 1 ;	/* the table has two strengths */
+ 		pl_w->spd.x = spd->spd_x ;
+ 		pl_w->acc.x = spd->acc_x ;
+ 		pl_w->spd.y = spd->spd_y ;
+@@ -1358,7 +1364,10 @@ static void jsmr_start( PLAYER_WORK *pl_w )
+ 	if( !pl_w->cg_type ){
+ 		pl_w->routine_2 ++ ;
+ 		spd = smr_spd ;
+-		spd += pl_w->atck_level ;
++#ifdef WII_BE
++		{ static int n ; if( n ++ < 30 ) host_log( "guile smr: atck_level %d cpu %d sp_no %d routine %d/%d", pl_w->atck_level, pl_w->cpu_flag, pl_w->cpu_sp_no, pl_w->routine_1, pl_w->routine_2 ) ; }
++#endif
++		spd += pl_w->atck_level < 2 ? pl_w->atck_level : 1 ;	/* the table has two strengths */
+ 		pl_w->spd.x = spd->spd_x ;
+ 		pl_w->acc.x = spd->acc_x ;
+ 		pl_w->spd.y = spd->spd_y ;
+@@ -2035,7 +2044,10 @@ static void crossfire_kick_start( PLAYER_WORK *pl_w, PL02_LOCAL_W *lw )
+ 	if( !pl_w->cg_type ){
+ 		pl_w->routine_2 ++ ;
+ 		spd = smr_spd ;
+-		spd += pl_w->atck_level ;
++#ifdef WII_BE
++		{ static int n ; if( n ++ < 30 ) host_log( "guile smr: atck_level %d cpu %d sp_no %d routine %d/%d", pl_w->atck_level, pl_w->cpu_flag, pl_w->cpu_sp_no, pl_w->routine_1, pl_w->routine_2 ) ; }
++#endif
++		spd += pl_w->atck_level < 2 ? pl_w->atck_level : 1 ;	/* the table has two strengths */
+ 		pl_w->spd.x = spd->spd_x ;
+ 		pl_w->acc.x = spd->acc_x ;
+ 		pl_w->spd.y = spd->spd_y ;
+diff --git a/src/shl02_06.c b/src/shl02_06.c
+index ffb03c6..b64d1d7 100644
+--- a/src/shl02_06.c
++++ b/src/shl02_06.c
+@@ -1,6 +1,9 @@
+ /* Guile's effect 06 (character 02's shot 06): the crescent of a Somersault Kick, which flies up and
+    forward from him until it hits or comes back down to his ground. */
+ #include "player.h"
++#ifdef WII_BE
++extern void host_log( const char *fmt, ... ) ;
++#endif
+ #include "pl_char.h"
+ #include "pl02_def.h"
+ 
+@@ -85,6 +88,10 @@ static void shl02_06_init( PLAYER_WORK *ew )
+ 		HIT_RESET( ew ) ;
+ 		pl_char_set( ew, 20, 2 ) ;
+ 	}
++#ifdef WII_BE
++	{ static int n ; if( n ++ < 30 ) host_log( "guile crescent: type %d atck_level %d", ew->type, ew->atck_level ) ; }
++#endif
++	if( ew->atck_level > 1 ) ew->atck_level = 1 ;	/* the table has two strengths */
+ 	if( ew->disp_dir ) ew->spd.x = shl02_06_spd[ew->atck_level].x ;
+ 	else ew->spd.x = -shl02_06_spd[ew->atck_level].x ;
+ 	ew->spd.y = shl02_06_spd[ew->atck_level].y ;
