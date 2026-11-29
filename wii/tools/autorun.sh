@@ -10,6 +10,15 @@ cmake --build build-wii > /tmp/mvc2build.log 2>&1
 if grep -q "FAILED:" /tmp/mvc2build.log; then grep -m1 -A25 "FAILED:" /tmp/mvc2build.log | cut -c1-300; echo "BUILD FAILED - not running Dolphin"; exit 1; fi
 tail -1 /tmp/mvc2build.log
 [ -f build-wii/mvc2wii.dol ] || exit 1
+# fightloop = N (seconds per fight; FL=0 for the normal attract): written into the SD image's config
+FL=${FL:-15}
+SD="$HOME/Library/Application Support/Dolphin/Wii/sd.raw"
+mkdir -p /tmp/sdv
+hdiutil attach "$SD" -mountpoint /tmp/sdv -nobrowse >/dev/null || exit 1
+CFG=/tmp/sdv/mvc2/mvc2.cfg
+grep -v "^fightloop" "$CFG" > /tmp/mvc2.cfg.new; echo "fightloop = $FL" >> /tmp/mvc2.cfg.new; cp /tmp/mvc2.cfg.new "$CFG"
+grep fightloop "$CFG"
+hdiutil detach /tmp/sdv >/dev/null
 DUMP="$HOME/Library/Application Support/Dolphin/Dump/Frames"
 mkdir -p "$DUMP" "$HOME/mvc2-wii/dump"
 touch /tmp/mvc2.start
