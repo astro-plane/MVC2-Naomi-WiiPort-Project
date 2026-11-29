@@ -228,6 +228,16 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
         conv_level(src->format, k == 0 ? src->texels : src->mip[k], lw, lh, out + at);
         at += level_bytes(src->format, lw, lh);
     }
+    {
+        /* a texture whose every byte is zero is a source nobody had filled yet: say so, a few times */
+        static unsigned blank_told;
+        size_t z;
+        for (z = 0; z < bytes && out[z] == 0; z++) {
+        }
+        if (z == bytes && w >= 16 && blank_told++ < 40) {
+            host_log("rd_gx: blank texture %dx%d fmt %d levels %d serial %u (texture #%p)", w, h, src->format, levels, (unsigned)src->serial, (const void*)src);
+        }
+    }
     DCFlushRange(out, bytes);
     t->data = out;
     t->bytes = bytes;
