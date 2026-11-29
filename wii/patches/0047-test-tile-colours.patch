@@ -1,0 +1,16 @@
+--- a/src/sprite.c
++++ b/src/sprite.c
+@@ -723,6 +723,13 @@
+ 			}
+ 		}
+ 		for( j = 0 ; j < n ; j ++ ){
++#ifdef MVC2_WII
++			{	/* TEST (patch 0047): each tile of a part in its own colour, to see whether the repeated pieces are tiles of one part */
++				static const Uint32 tint[6] = { 0xffff5050, 0xff50ff50, 0xff5050ff, 0xffffff50, 0xffff50ff, 0xff50ffff } ;
++				spr.attr |= NLSPR_COLORSET ;
++				spr.base_color = ( Sint32 )tint[j % 6] ;
++			}
++#endif
+ 			a = tile->x * tile->size - dx ;
+ 			b = tile->y * tile->size - dy ;
+ 			if( spr.attr & NLSPR_FLIP_H ) a = -a ;
