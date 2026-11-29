@@ -195,7 +195,7 @@ static void conv_level(int format, const void* src, int w, int h, uint8_t* out) 
 
 /* t's texels, and their mip levels, in GX's layout (each level after the one before); 0 when there is no room */
 static int tex_convert(TEX* t, const RD_TEXTURE* src) {
-    int w = src->width, h = src->height, k, levels = 0;
+    int w = src->width, h = src->height, k, levels = 0, efmt;
     size_t bytes = 0, at = 0;
     uint8_t* out;
 
@@ -227,8 +227,28 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
         }
         levels = k;
     }
+    /* a PAL4 texture's texels are bytes the game adds to the palette base whole: any past 15 reach entries 16 and up, which
+       a 4-bit index can't, so such a texture is made as PAL8 */
+    efmt = src->format;
+    if (efmt == RD_PAL4) {
+        const uint8_t* tx = (const uint8_t*)src->texels;
+        size_t q, nq = (size_t)w * (size_t)h;
+        unsigned hi = 0;
+        for (q = 0; q < nq; q++) {
+            if (tx[q] > 15) {
+                hi++;
+            }
+        }
+        if (hi != 0) {
+            static unsigned told;
+            efmt = RD_PAL8;
+            if (told++ < 30) {
+                host_log("rd_gx: PAL4 texture %dx%d has %u texels past 15: made as PAL8 (texture %p)", w, h, hi, (const void*)src);
+            }
+        }
+    }
     for (k = 0; k <= levels; k++) {
-        bytes += level_bytes(src->format, w >> k > 1 ? w >> k : 1, h >> k > 1 ? h >> k : 1);
+        bytes += level_bytes(efmt, w >> k > 1 ? w >> k : 1, h >> k > 1 ? h >> k : 1);
     }
     t->w = w, t->h = h, t->levels = levels;
     {
@@ -246,8 +266,8 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
             host_log("rd_gx: kind %dx%d fmt %d made %u times", w, h, src->format, count[q]);
         }
     }
-    t->pal = src->format == RD_PAL4 ? 4 : src->format == RD_PAL8 ? 8 : 0;
-    t->fmt = t->pal == 4 ? GX_TF_CI4 : t->pal == 8 ? GX_TF_CI8 : src->format == RD_RGB565 ? GX_TF_RGB565 : GX_TF_RGB5A3;
+    t->pal = efmt == RD_PAL4 ? 4 : efmt == RD_PAL8 ? 8 : 0;
+    t->fmt = t->pal == 4 ? GX_TF_CI4 : t->pal == 8 ? GX_TF_CI8 : efmt == RD_RGB565 ? GX_TF_RGB565 : GX_TF_RGB5A3;
     if (tex_pool == NULL && !tex_pool_tried) {
         /* taken on first use: at init the game's RAM isn't mapped yet and MEM2 below its end is still free to hand out */
         void* m = host_mem2_alloc(TEX_BUDGET + 32);
@@ -275,8 +295,8 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
     }
     for (k = 0; k <= levels; k++) {
         int lw = w >> k > 1 ? w >> k : 1, lh = h >> k > 1 ? h >> k : 1;
-        conv_level(src->format, k == 0 ? src->texels : src->mip[k], lw, lh, out + at);
-        at += level_bytes(src->format, lw, lh);
+        conv_level(efmt, k == 0 ? src->texels : src->mip[k], lw, lh, out + at);
+        at += level_bytes(efmt, lw, lh);
     }
     DCFlushRange(out, bytes);
     t->data = out;
