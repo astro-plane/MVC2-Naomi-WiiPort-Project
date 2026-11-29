@@ -27,7 +27,10 @@ int naomi_map_ram(void) {
     volatile unsigned* a = (volatile unsigned*)(uintptr_t)NAOMI_RAM_BASE;
     __asm__ volatile("mtspr 575,%0\n mtspr 574,%1\n isync\n sync" : : "r"(l), "r"(u));
     /* MEM2 below this is the game's: libogc must not hand it out */
-    SYS_SetArena2Lo((void*)(0x90000000u + size));
+    /* the program only ever writes the first 16 MB (the log's check of the rest found no word ever written); it
+       reads past that, so the window stays 32 MB, but libogc's memory starts at 16 MB: what is read there is
+       ours, not zeros */
+    SYS_SetArena2Lo((void*)(0x90000000u + 0x01000000u));
     a[0] = 0x12345678;
     a[(size / 4) - 1] = 0xCAFEF00D;
     if (a[0] != 0x12345678 || a[(size / 4) - 1] != 0xCAFEF00D) {

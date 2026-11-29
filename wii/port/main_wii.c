@@ -422,8 +422,6 @@ int main(int argc, char** argv) {
             }
             if (n % 300 == 0) {
                 struct mallinfo mi = mallinfo();
-                extern unsigned host_upper_ram_used(void);
-                host_log("memory: game RAM above 16 MB has %u words written", host_upper_ram_used());
                 host_log("memory: heap %u KB used, %u KB free in it; arena1 %u KB left; arena2 %u KB left; GX textures %u KB", (unsigned)(mi.uordblks >> 10),
                          (unsigned)(mi.fordblks >> 10), (unsigned)(((u32)SYS_GetArena1Hi() - (u32)SYS_GetArena1Lo()) >> 10),
                          (unsigned)(((u32)SYS_GetArena2Hi() - (u32)SYS_GetArena2Lo()) >> 10), (unsigned)(GX_TEX_BYTES() >> 10));
