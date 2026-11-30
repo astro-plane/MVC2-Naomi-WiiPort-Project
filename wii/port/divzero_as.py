@@ -5,7 +5,8 @@ usage: divzero_as.py AS ARGS...    (the real assembler, then gcc's arguments for
     divw rD,rA,rB
 becomes
     cmpwi 7,rB,0 / divw rD,rA,rB / bne+ 7,1f / li rD,0 / 1:
-(cr7 is volatile and the compiler never holds a value in it across a division). Numeric local label 1 is
+(cr7 is kept from the compiler with -ffixed-cr7 in wii/CMakeLists.txt: without it gcc did hold compares there across
+a division, and the rewrite overwrote them). Numeric local label 1 is
 reused safely: 'f' means the next one.
 Known limit: a remainder (divw, mullw, subf) for a zero divisor gives the dividend, not 0.
 """

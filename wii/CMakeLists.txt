@@ -67,6 +67,9 @@ if(NOT WII_CLANG_CHECK)
     file(CHMOD ${CMAKE_BINARY_DIR}/wii_as/as PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE
          WORLD_READ WORLD_EXECUTE)
     add_compile_options(-B${CMAKE_BINARY_DIR}/wii_as/)
+    # the rewrite above uses cr7 as its scratch: the compiler must never keep a compare's result there across a division
+    # (it did: w > h came out false, w != h true, around a divide in the texture code)
+    add_compile_options(-ffixed-cr7)
 else()
     add_compile_options(-Wno-incompatible-function-pointer-types -Wno-return-type -Wno-implicit-function-declaration
                         -Wno-int-conversion)
