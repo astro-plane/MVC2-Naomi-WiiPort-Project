@@ -8,7 +8,7 @@
 +	{
 +		Uint8 ok = com_nml_ck( pl_w, com_hurricane, &pl_w->com_w4 ) ;
 +#ifdef WII_BE
-+		{ extern int wii_macro_fire ; if( !ok && wii_macro_fire > 0 && pl_w->pl_no == 0 ) ok = 1 ; if( ok && wii_macro_fire > 0 && pl_w->pl_no == 0 ){ extern void host_log( const char *fmt, ... ) ; host_log( "macro: hurricane check, gauge %d -> %s", *pl_w->gauge_level, *pl_w->gauge_level ? "fired" : "no bar" ) ; if( *pl_w->gauge_level ) wii_macro_fire = 0 ; } }
++		{ extern int wii_macro_fire ; if( !ok && wii_macro_fire > 0 && !pl_w->cpu_flag ) ok = 1 ; if( ok && wii_macro_fire > 0 && !pl_w->cpu_flag ){ extern void host_log( const char *fmt, ... ) ; host_log( "macro: hurricane check, gauge %d -> %s", *pl_w->gauge_level, *pl_w->gauge_level ? "fired" : "no bar" ) ; if( *pl_w->gauge_level ) wii_macro_fire = 0 ; } }
 +#endif
 +		if( !ok ) return 0 ;
 +	}
