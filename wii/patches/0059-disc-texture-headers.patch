@@ -1,0 +1,70 @@
+--- a/src/thd_load.c
++++ b/src/thd_load.c
+@@ -7,6 +7,27 @@
+ /*			Load a file of textures, and turn its addresses		*/
+ /*			into pointers; returns its size						*/
+ /****************************************************************/
++#ifdef WII_BE
++/* a list of texture headers off the disc is little-endian: turn each round, up to the one whose type is -1 */
++void thd_list_swap( void *adrs )
++{
++	NLthd *t = adrs ;
++	int i ;
++
++	for( i = 0 ; i < 4096 ; i ++, t ++ ){
++		t->width = ( Sint16 )__builtin_bswap16( ( Uint16 )t->width ) ;
++		t->height = ( Sint16 )__builtin_bswap16( ( Uint16 )t->height ) ;
++		t->type = ( Sint32 )__builtin_bswap32( ( Uint32 )t->type ) ;
++		t->address = ( void * )__builtin_bswap32( ( Uint32 )t->address ) ;
++		t->globl_index = ( Sint32 )__builtin_bswap32( ( Uint32 )t->globl_index ) ;
++		if( t->type == -1 ) break ;
++	}
++}
++#define THD_SWAP( a )	thd_list_swap( a )
++#else
++#define THD_SWAP( a )
++#endif
++
+ int thd_file_load( int no, void *adrs )
+ {
+ 	NLthd *thd = adrs ;
+@@ -14,6 +35,7 @@
+ 	int i ;
+ 
+ 	size = file_load( no, adrs, 1 ) ;
++	THD_SWAP( adrs ) ;
+ 	for( i = 0 ; ( Sint32 )thd[i].address > 0 ; i ++ ){
+ 		thd[i].address = ( Uint8 * )thd[i].address + ( Sint32 )adrs ;
+ 	}
+--- a/src/tex_load.c
++++ b/src/tex_load.c
+@@ -196,6 +196,9 @@
+ 	file_load( FILE_NOWLOAD + ( ( Uint8 )nlRand() & 3 ), ( void * )TEX_ADRS, 1 ) ;
+ 	lz_unpack16( ( Sint16 * )TEX_ADRS, ( Uint16 * )PIC_ADRS ) ;
+ 	thd = ( NLthd * )PIC_ADRS ;
++#ifdef WII_BE
++	{ extern void thd_list_swap( void *adrs ) ; thd_list_swap( thd ) ; }
++#endif
+ 	for( i = 0 ; ( Sint32 )thd[i].address > 0 ; i ++ ){
+ 		thd[i].address = ( Uint8 * )thd[i].address + PIC_ADRS ;
+ 	}
+@@ -217,6 +220,9 @@
+ 
+ 	lz_unpack16( ( Sint16 * )NOWLOAD_KEEP_ADRS, ( Uint16 * )PIC_ADRS ) ;
+ 	thd = ( NLthd * )PIC_ADRS ;
++#ifdef WII_BE
++	{ extern void thd_list_swap( void *adrs ) ; thd_list_swap( thd ) ; }
++#endif
+ 	for( i = 0 ; ( Sint32 )thd[i].address > 0 ; i ++ ){
+ 		thd[i].address = ( Uint8 * )thd[i].address + PIC_ADRS ;
+ 	}
+@@ -249,6 +255,9 @@
+ 	file_load( FILE_KEYBOARD, ( void * )PIC_ADRS, 1 ) ;
+ 	lz_unpack16( ( Sint16 * )PIC_ADRS, ( Uint16 * )TEX_ADRS ) ;
+ 	thd = ( NLthd * )TEX_ADRS ;
++#ifdef WII_BE
++	{ extern void thd_list_swap( void *adrs ) ; thd_list_swap( thd ) ; }
++#endif
+ 	for( i = 0 ; ( Sint32 )thd[i].address > 0 ; i ++ ){
+ 		thd[i].address = ( Uint8 * )thd[i].address + TEX_ADRS ;
+ 	}
