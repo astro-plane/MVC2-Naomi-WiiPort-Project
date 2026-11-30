@@ -654,6 +654,7 @@ typedef struct {
 static SORT_KEY* sortbuf;
 #define SORT_TOL_SPR (4e-6f)    /* of a depth (1/w), between sprites: float noise only; a sprite's parts are ~1e-5 apart */
 #define SORT_TOL_OBJ (5e-3f)    /* between model triangles: a layer's depth varies across a tilted plane */
+#define SORT_FAR (4e-3f)       /* 1/w below this (z past 250) is the stage far off; characters and their effects are nearer */
 #define SORT_STEP_OBJ (5e-4f)   /* and at least this much of the frame's depth range: a far hill and its haze are further apart than 0.5% of their tiny 1/w */
 
 /* a list in the order it was sent: a run at a time of triangles in one state */
@@ -868,8 +869,8 @@ static void diag_beam(void) {
 }
 
 /* the translucent list, far to near by each triangle's mean 1/w, those at one depth in the order sent */
-static int is_sprite(const RD_TRI* t) {
-    return t->state < rd_frame->nstates && rd_frame->states[t->state].origin == RD_SPRITE;
+static int tri_origin(const RD_TRI* t) {
+    return t->state < rd_frame->nstates ? rd_frame->states[t->state].origin : RD_SPRITE;
 }
 
 static void draw_list_sorted(int list) {
@@ -928,17 +929,22 @@ static void draw_list_sorted(int list) {
     {
         union { float f; uint32_t u; } k;
         float anchor;
-        int anchor_spr = is_sprite(&tris[ib[0]]);
+        int anchor_org = tri_origin(&tris[ib[0]]);
         k.u = kb[ib[0]];
         anchor = k.f;
         ngrp = 0;
         for (i = 0; i < n; i++) {
-            int spr = is_sprite(&tris[ib[i]]);
-            float step = (spr || anchor_spr) ? anchor * SORT_TOL_SPR : fmaxf(anchor * SORT_TOL_OBJ, zrange * SORT_STEP_OBJ);
+            int org = tri_origin(&tris[ib[i]]);
+            float step = anchor * SORT_TOL_SPR;         /* sprites, a model's parts, effects: by depth */
+            if (org == anchor_org && org == RD_FRONT) {
+                step = anchor * SORT_TOL_OBJ;           /* the menus' models (lists 11, 13: no view matrix), coplanar layers */
+            } else if (org == anchor_org && org == RD_SCENE && anchor < SORT_FAR) {
+                step = fmaxf(step, zrange * SORT_STEP_OBJ);   /* a stage's far hill and its haze */
+            }
             k.u = kb[ib[i]];
             if (k.f > anchor + step) {
                 anchor = k.f;
-                anchor_spr = spr;
+                anchor_org = org;
                 ngrp++;
             }
             grp[ib[i]] = ngrp;
