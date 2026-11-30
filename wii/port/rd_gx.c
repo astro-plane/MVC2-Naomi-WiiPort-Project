@@ -527,11 +527,19 @@ static int valid_z(float z) {
     return z > 1e-12f && z < 1e12f;
 }
 
+static int sane(const RD_VTX* v) {
+    return fabsf(v->x) < 1e5f && fabsf(v->y) < 1e5f && fabsf(v->u) < 1e5f && fabsf(v->v) < 1e5f;
+}
+
 /* a triangle the soft renderer would draw: some area, in front of the eye, not culled by its state */
 static int tri_ok(const RD_STATE* s, const RD_TRI* t) {
     const RD_VTX *a = &t->v[0], *b = &t->v[1], *c = &t->v[2];
     double area;
     if (!valid_z(a->z) || !valid_z(b->z) || !valid_z(c->z)) {
+        return 0;
+    }
+    /* a vertex the GPU can't take (not a number, or far off the screen) is skipped: such a triangle can lock the console up */
+    if (!sane(a) || !sane(b) || !sane(c)) {
         return 0;
     }
     area = ((double)b->x - a->x) * ((double)c->y - a->y) - ((double)b->y - a->y) * ((double)c->x - a->x);
