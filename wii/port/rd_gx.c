@@ -966,7 +966,7 @@ int rd_gx_dump_trans(const char* path) {
 }
 
 /* the translucent list, far to near as the PowerVR2's per-pixel sort would have it (rd_order.c), layers in one plane in the order sent */
-extern int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int ng, int* order);
+extern int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int ng, int* order, const RD_STATE* states, int nstates);
 static int* order_buf;
 
 static void draw_list_sorted(int list) {
@@ -978,7 +978,7 @@ static void draw_list_sorted(int list) {
     if (order_buf == NULL) {
         order_buf = (int*)malloc(sizeof(int) * RD_MAX_TRIS);
     }
-    if (order_buf == NULL || !rd_order_trans(tris, n, grp_start, grp_end, list == RD_TRANS ? ngroups : 0, order_buf)) {
+    if (order_buf == NULL || !rd_order_trans(tris, n, grp_start, grp_end, list == RD_TRANS ? ngroups : 0, order_buf, rd_frame->states, rd_frame->nstates)) {
         draw_list_plain(list);
         return;
     }

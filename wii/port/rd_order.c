@@ -138,7 +138,7 @@ static int on_plane(const GPLANE* p, const RD_TRI* t, double eps) {
  * order[0..n) gets the triangle indices, far to near. gs[g] to ge[g] (exclusive) are the triangles of model group g.
  * Returns 0 if it had no memory (the caller draws in the order sent).
  */
-int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int ng, int* order) {
+int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int ng, int* order, const RD_STATE* states, int nstates) {
     static uint32_t* kb;
     static float* key;
     static int *ia, *ib, cap;
@@ -228,6 +228,25 @@ int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int 
                 for (i = gs[g]; i < ge[g] && i < n; i++) {
                     key[i] = k;
                 }
+            }
+        }
+    }
+    {   /* the menus' models (no view matrix) lie in tilted layers of one plane: a run of them is one layer, in the order sent */
+        i = 0;
+        while (i < n) {
+            if (tris[i].state < nstates && states[tris[i].state].origin == RD_FRONT) {
+                float m = 0.0f;
+                int j = i, e;
+                while (j < n && tris[j].state < nstates && states[tris[j].state].origin == RD_FRONT) {
+                    m = key[j] > m ? key[j] : m;
+                    j++;
+                }
+                for (e = i; e < j; e++) {
+                    key[e] = m;
+                }
+                i = j;
+            } else {
+                i++;
             }
         }
     }
