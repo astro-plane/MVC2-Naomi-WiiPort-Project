@@ -151,7 +151,41 @@ static void conv_level(int format, const void* src, int w, int h, uint8_t* out) 
     const uint16_t* s16 = (const uint16_t*)src;
     const uint8_t* s8 = (const uint8_t*)src;
     int x, y, tx, ty;
-    if (format == RD_PAL4) {
+    if (format == RD_PAL4 && (w & 7) == 0 && (h & 7) == 0) {     /* whole tiles: no edge to repeat */
+        int nt = w / 8;
+        for (ty = 0; ty < h / 8; ty++) {
+            for (tx = 0; tx < nt; tx++) {
+                uint8_t* d = out + ((size_t)(ty * nt + tx)) * 32;
+                const uint8_t* r = s8 + (size_t)(ty * 8) * w + tx * 8;
+                for (y = 0; y < 8; y++, r += w, d += 4) {
+                    d[0] = (uint8_t)((r[0] & 15) << 4 | (r[1] & 15)), d[1] = (uint8_t)((r[2] & 15) << 4 | (r[3] & 15));
+                    d[2] = (uint8_t)((r[4] & 15) << 4 | (r[5] & 15)), d[3] = (uint8_t)((r[6] & 15) << 4 | (r[7] & 15));
+                }
+            }
+        }
+    } else if (format == RD_PAL8 && (w & 7) == 0 && (h & 3) == 0) {
+        int nt = w / 8;
+        for (ty = 0; ty < h / 4; ty++) {
+            for (tx = 0; tx < nt; tx++) {
+                uint32_t* d = (uint32_t*)(out + ((size_t)(ty * nt + tx)) * 32);
+                const uint8_t* r = s8 + (size_t)(ty * 4) * w + tx * 8;
+                for (y = 0; y < 4; y++, r += w, d += 2) {
+                    memcpy(d, r, 8);
+                }
+            }
+        }
+    } else if (format == RD_RGB565 && (w & 3) == 0 && (h & 3) == 0) {
+        int nt = w / 4;
+        for (ty = 0; ty < h / 4; ty++) {
+            for (tx = 0; tx < nt; tx++) {
+                uint8_t* d = out + ((size_t)(ty * nt + tx)) * 32;
+                const uint16_t* r = s16 + (size_t)(ty * 4) * w + tx * 4;
+                for (y = 0; y < 4; y++, r += w, d += 8) {
+                    memcpy(d, r, 8);
+                }
+            }
+        }
+    } else if (format == RD_PAL4) {
         int pw = (w + 7) & ~7, ph = (h + 7) & ~7;
         for (ty = 0; ty < ph / 8; ty++) {
             for (tx = 0; tx < pw / 8; tx++) {
@@ -238,7 +272,15 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
         const uint8_t* tx = (const uint8_t*)src->texels;
         size_t q, nq = (size_t)w * (size_t)h;
         unsigned hi = 0;
-        for (q = 0; q < nq; q++) {
+        for (q = 0; q + 4 <= nq; q += 4) {     /* four at a time: any byte past 15 has a bit in 0xF0 */
+            uint32_t wd;
+            memcpy(&wd, tx + q, 4);
+            if (wd & 0xF0F0F0F0u) {
+                hi++;
+                break;
+            }
+        }
+        for (; q < nq && hi == 0; q++) {
             if (tx[q] > 15) {
                 hi++;
             }
@@ -318,7 +360,7 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
 static unsigned long long pt_conv, pt_nconv, pt_apply, pt_napply, pt_bytes, pt_same;
 
 /* a hash of the texels and mip levels: the game rewrites its sprite tiles every frame, mostly with what they held */
-static uint32_t tex_hash(const RD_TEXTURE* src) {
+static __attribute__((unused)) uint32_t tex_hash(const RD_TEXTURE* src) {
     int bpp = src->format == RD_PAL4 || src->format == RD_PAL8 ? 1 : 2, k;
     uint32_t h = 2166136261u ^ (uint32_t)src->format;
     for (k = 0; k <= src->levels && k <= 10; k++) {
@@ -358,13 +400,7 @@ static TEX* tex_get(const RD_TEXTURE* src) {
         t->next = bucket[h];
         bucket[h] = t;
     } else if (t->data != NULL && t->w == src->width && t->h == src->height) {
-        uint32_t hh;
         if (t->serial == src->serial) {
-            return t;
-        }
-        if (src->texels != NULL && src->unpack == NULL && (hh = tex_hash(src)) == t->hash) {
-            t->serial = src->serial;        /* rewritten with the same texels */
-            pt_same++;
             return t;
         }
     }
@@ -384,7 +420,6 @@ static TEX* tex_get(const RD_TEXTURE* src) {
         return NULL;
     }
     t->serial = src->serial;
-    t->hash = src->texels != NULL && src->unpack == NULL ? tex_hash(src) : 0;
     return t;
 }
 
