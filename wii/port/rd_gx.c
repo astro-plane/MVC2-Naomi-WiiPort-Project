@@ -468,6 +468,7 @@ static u8 wrap_mode(int clamp, int flip) {
 }
 
 static int cur_list = -1, cur_state = -1, cur_ok;
+static unsigned ff_key = ~0u;       /* the fixed-function setup (TEV, depth, blend, alpha test) last sent: a new texture alone sends none of it */
 
 /* sets the GPU up for state index st of the list; 0 when its texture can't be had, so that its triangles are skipped */
 static int apply_state(const RD_STATE* s, int list, int st) {
@@ -505,6 +506,15 @@ static int apply_state(const RD_STATE* s, int list, int st) {
             GX_InitTexObjFilterMode(&t->obj, s->bilinear ? GX_LINEAR : GX_NEAR, s->bilinear ? GX_LINEAR : GX_NEAR);
         }
         GX_LoadTexObj(&t->obj, GX_TEXMAP0);
+    }
+    {
+        unsigned key = (unsigned)(list & 15) | (unsigned)(t != NULL) << 4 | (unsigned)(s->shading & 7) << 5 | (unsigned)(s->tex_alpha != 0) << 8 |
+                       (unsigned)(s->use_alpha != 0) << 9 | (unsigned)(s->offset != 0) << 10 | (unsigned)(s->src & 15) << 11 |
+                       (unsigned)(s->dst & 15) << 15 | (unsigned)(s->depth & 7) << 19 | (unsigned)(s->zwrite != 0) << 22;
+        if (key == ff_key) {
+            return 1;
+        }
+        ff_key = key;
     }
     set_tev(s, t != NULL);
     if (list == TRANS_PRE) {
@@ -1018,6 +1028,7 @@ static void draw_background(void) {
     }
     GX_End();
     cur_list = -1;
+    ff_key = ~0u;
 }
 
 void rd_gx_init(GXRModeObj* rm) {
@@ -1251,6 +1262,7 @@ void rd_gx_present(void** xfbs, int nxfb) {
     ortho[3][3] = 1.0f;
     cur_proj = -1;
     cur_list = cur_state = -1;
+    ff_key = ~0u;
     last_pal_base = -1;
 
     GX_InvVtxCache();
@@ -1280,6 +1292,7 @@ void rd_gx_present(void** xfbs, int nxfb) {
         }
         GX_SetColorUpdate(GX_TRUE);
         cur_list = cur_state = -1;
+        ff_key = ~0u;
     }
 #endif
     draw_list_sorted(RD_TRANS);
