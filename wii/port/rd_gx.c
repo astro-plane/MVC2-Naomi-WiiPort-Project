@@ -657,17 +657,6 @@ static void draw_run(const RD_STATE* s, const RD_TRI* tris, const int* idx, int 
     }
 }
 
-typedef struct {
-    float key;
-    int idx;
-} SORT_KEY;
-
-static SORT_KEY* sortbuf;
-#define SORT_TOL_SPR (4e-6f)    /* of a depth (1/w), between sprites: float noise only; a sprite's parts are ~1e-5 apart */
-#define SORT_TOL_OBJ (5e-3f)    /* between model triangles: a layer's depth varies across a tilted plane */
-#define SORT_FAR (4e-3f)       /* 1/w below this (z past 250) is the stage far off; characters and their effects are nearer */
-#define SORT_STEP_OBJ (5e-4f)   /* and at least this much of the frame's depth range: a far hill and its haze are further apart than 0.5% of their tiny 1/w */
-
 /* a list in the order it was sent: a run at a time of triangles in one state */
 static void draw_list_plain(int list) {
     const RD_TRI* tris = rd_frame->tris[list];
@@ -976,108 +965,32 @@ int rd_gx_dump_trans(const char* path) {
     return 1;
 }
 
-/* the translucent list, far to near by each triangle's mean 1/w, those at one depth in the order sent */
-static int tri_origin(const RD_TRI* t) {
-    return t->state < rd_frame->nstates ? rd_frame->states[t->state].origin : RD_SPRITE;
-}
+/* the translucent list, far to near as the PowerVR2's per-pixel sort would have it (rd_order.c), layers in one plane in the order sent */
+extern int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int ng, int* order);
+static int* order_buf;
 
 static void draw_list_sorted(int list) {
-    /* radix and counting sorts on buffers made once: two qsorts and a malloc each frame cost milliseconds on the Wii */
-    static uint32_t* kb;
-    static int *ia, *ib, *grp, *cnt;
-    static unsigned hist[2048];
     const RD_TRI* tris = rd_frame->tris[list];
-    int n = rd_frame->ntris[list], i, pass, ngrp;
+    int n = rd_frame->ntris[list], i, j, st;
     if (n == 0) {
         return;
     }
-    if (kb == NULL) {
-        kb = (uint32_t*)malloc(sizeof *kb * RD_MAX_TRIS);
-        ia = (int*)malloc(sizeof *ia * RD_MAX_TRIS);
-        ib = (int*)malloc(sizeof *ib * RD_MAX_TRIS);
-        grp = (int*)malloc(sizeof *grp * RD_MAX_TRIS);
-        cnt = (int*)malloc(sizeof *cnt * (RD_MAX_TRIS + 1));
-        if (kb == NULL || ia == NULL || ib == NULL || grp == NULL || cnt == NULL) {
-            free(kb), free(ia), free(ib), free(grp), free(cnt);
-            kb = NULL;
-            draw_list_plain(list);
-            return;
-        }
+    if (order_buf == NULL) {
+        order_buf = (int*)malloc(sizeof(int) * RD_MAX_TRIS);
     }
-    for (i = 0; i < n; i++) {
-        const RD_TRI* t = &tris[i];
-        union { float f; uint32_t u; } k;
-        k.f = (t->v[0].z + t->v[1].z + t->v[2].z) * (1.0f / 3.0f);
-        kb[i] = k.f > 0.0f && k.f < 3e38f ? k.u : 0;       /* a positive float's bits sort as the float */
-        ia[i] = i;
-    }
-    /* far to near (stable, 11 bits a pass), then each run of depths close to the run's first is one layer, in the order sent
-       (the PowerVR sorts per pixel and keeps sent order at one depth). Sprites: each tile is 0.001 farther on z than the one
-       before (sprite.c), ~1e-5 of the depth, and must sort by depth (Magneto's cape behind him), so only float noise merges.
-       Models (the select screen's "Recommend!" plate and text, a stage's hill and haze): coplanar layers whose per-triangle
-       mean 1/w differs with where the triangle lies on the plane, so 0.5% merges. Runs, not fixed buckets, so a pair never
-       splits for lying either side of a bucket's edge. */
-    for (pass = 0; pass < 3; pass++) {
-        int shift = pass * 11, *src = pass & 1 ? ib : ia, *dst = pass & 1 ? ia : ib;
-        unsigned sum = 0;
-        memset(hist, 0, sizeof hist);
-        for (i = 0; i < n; i++) {
-            hist[kb[src[i]] >> shift & 2047]++;
-        }
-        for (i = 0; i < 2048; i++) {
-            unsigned c = hist[i];
-            hist[i] = sum;
-            sum += c;
-        }
-        for (i = 0; i < n; i++) {
-            dst[hist[kb[src[i]] >> shift & 2047]++] = src[i];
-        }
-    }
-    /* three passes leave the order in ib */
-    {
-        union { float f; uint32_t u; } k;
-        float anchor;
-        int anchor_org = tri_origin(&tris[ib[0]]);
-        k.u = kb[ib[0]];
-        anchor = k.f;
-        ngrp = 0;
-        for (i = 0; i < n; i++) {
-            int org = tri_origin(&tris[ib[i]]);
-            float step = anchor * SORT_TOL_SPR;         /* sprites, a model's parts, effects: by depth */
-            if (org == anchor_org && org == RD_FRONT) {
-                step = anchor * SORT_TOL_OBJ;           /* the menus' models (lists 11, 13: no view matrix), coplanar layers */
-            } else if (org == anchor_org && org == RD_SCENE && anchor < SORT_FAR) {
-                step = fmaxf(step, zrange * SORT_STEP_OBJ);   /* a stage's far hill and its haze */
-            }
-            k.u = kb[ib[i]];
-            if (k.f > anchor + step) {
-                anchor = k.f;
-                anchor_org = org;
-                ngrp++;
-            }
-            grp[ib[i]] = ngrp;
-        }
-        ngrp++;
-    }
-    /* by layer, and within one in the order sent: a counting sort over the triangles in sent order */
-    memset(cnt, 0, sizeof *cnt * (size_t)(ngrp + 1));
-    for (i = 0; i < n; i++) {
-        cnt[grp[i] + 1]++;
-    }
-    for (i = 0; i < ngrp; i++) {
-        cnt[i + 1] += cnt[i];
-    }
-    for (i = 0; i < n; i++) {
-        ia[cnt[grp[i]]++] = i;
+    if (order_buf == NULL || !rd_order_trans(tris, n, grp_start, grp_end, list == RD_TRANS ? ngroups : 0, order_buf)) {
+        draw_list_plain(list);
+        return;
     }
     i = 0;
     while (i < n) {
-        int j = i + 1, st = tris[ia[i]].state;
-        while (j < n && tris[ia[j]].state == st) {
+        j = i + 1;
+        st = tris[order_buf[i]].state;
+        while (j < n && tris[order_buf[j]].state == st) {
             j++;
         }
         if (st < rd_frame->nstates && apply_state(&rd_frame->states[st], list, st)) {
-            draw_run(&rd_frame->states[st], tris, ia, i, j);
+            draw_run(&rd_frame->states[st], tris, order_buf, i, j);
         }
         i = j;
     }
@@ -1176,7 +1089,6 @@ void rd_gx_init(GXRModeObj* rm) {
     GX_SetCurrentMtx(GX_PNMTX0);
 
     tlut_pool = memalign(32, TLUT_POOL);
-    sortbuf = (SORT_KEY*)malloc(sizeof(SORT_KEY) * RD_MAX_TRIS);
     inited = 1;
     host_log("rd_gx: GX ready, %dx%d (efb %d), fifo %d KB", rm->fbWidth, rm->xfbHeight, rm->efbHeight, FIFO_SIZE / 1024);
 }
@@ -1288,7 +1200,7 @@ void rd_gx_present(void** xfbs, int nxfb) {
     float lo = 1e30f, hi = 0.0f, range;
     unsigned tris = 0;
 
-    if (!inited || tlut_pool == NULL || sortbuf == NULL) {
+    if (!inited || tlut_pool == NULL) {
         return;
     }
     /* the last frame's GPU work done: its textures, TLUTs and frame buffer free to be used again */
