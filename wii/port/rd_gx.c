@@ -698,6 +698,96 @@ static void diag_frame(void) {
     }
 }
 
+
+/* a triangle whose corners the near plane threw far off the screen (the rank tunnel's walls) is cut to the screen's
+   edges here, as the PowerVR's guard band does, its pieces going in its place and after the list's last triangle */
+#define CLIP_LO (-1500.0f)
+#define CLIP_HX (2140.0f)
+#define CLIP_HY (1980.0f)
+
+static RD_VTX lerp_vtx(const RD_VTX* a, const RD_VTX* b, float t) {
+    RD_VTX o;
+    float za = a->z, zb = b->z, z = za + (zb - za) * t;
+    int k;
+    o.x = a->x + (b->x - a->x) * t;
+    o.y = a->y + (b->y - a->y) * t;
+    o.z = z;
+    /* u and v over w are what runs straight across the screen */
+    o.u = (a->u * za + (b->u * zb - a->u * za) * t) / z;
+    o.v = (a->v * za + (b->v * zb - a->v * za) * t) / z;
+    o.base = o.offset = 0;
+    for (k = 0; k < 32; k += 8) {
+        int ca = (int)(a->base >> k & 255), cb = (int)(b->base >> k & 255);
+        int oa = (int)(a->offset >> k & 255), ob = (int)(b->offset >> k & 255);
+        o.base |= (uint32_t)(ca + (int)((float)(cb - ca) * t + 0.5f)) << k;
+        o.offset |= (uint32_t)(oa + (int)((float)(ob - oa) * t + 0.5f)) << k;
+    }
+    return o;
+}
+
+static int clip_edge(const RD_VTX* in, int n, RD_VTX* out, int axis, float lim, int keep_less) {
+    int i, m = 0;
+    for (i = 0; i < n; i++) {
+        const RD_VTX *p = &in[i], *q = &in[(i + 1) % n];
+        float dp = (axis ? p->y : p->x) - lim, dq = (axis ? q->y : q->x) - lim;
+        int ip = keep_less ? dp <= 0.0f : dp >= 0.0f, iq = keep_less ? dq <= 0.0f : dq >= 0.0f;
+        if (ip) {
+            out[m++] = *p;
+        }
+        if (ip != iq) {
+            out[m++] = lerp_vtx(p, q, dp / (dp - dq));
+        }
+    }
+    return m;
+}
+
+static void clip_far_tris(void) {
+    int l;
+    for (l = 0; l < RD_LISTS; l++) {
+        RD_TRI* t = rd_frame->tris[l];
+        int n = rd_frame->ntris[l], i, cap = RD_MAX_TRIS, total = n;
+        for (i = 0; i < n; i++) {
+            RD_VTX a[10], b[10];
+            int m = 3, k, c;
+            const RD_TRI src = t[i];
+            for (k = 0; k < 3; k++) {
+                const RD_VTX* v = &src.v[k];
+                if (!valid_z(v->z) || !(fabsf(v->x) < 1e9f && fabsf(v->y) < 1e9f && fabsf(v->u) < 1e9f && fabsf(v->v) < 1e9f)) {
+                    break;
+                }
+            }
+            if (k < 3 || (fabsf(src.v[0].x) < 1e5f && fabsf(src.v[1].x) < 1e5f && fabsf(src.v[2].x) < 1e5f &&
+                          fabsf(src.v[0].y) < 1e5f && fabsf(src.v[1].y) < 1e5f && fabsf(src.v[2].y) < 1e5f)) {
+                continue;
+            }
+            a[0] = src.v[0], a[1] = src.v[1], a[2] = src.v[2];
+            m = clip_edge(a, m, b, 0, CLIP_LO, 0);
+            m = m ? clip_edge(b, m, a, 0, CLIP_HX, 1) : 0;
+            m = m ? clip_edge(a, m, b, 1, CLIP_LO, 0) : 0;
+            m = m ? clip_edge(b, m, a, 1, CLIP_HY, 1) : 0;
+            if (m < 3) {
+                t[i].v[2] = t[i].v[1] = t[i].v[0];      /* no area: not drawn */
+                continue;
+            }
+            for (c = 0; c + 2 < m; c++) {
+                RD_TRI* d;
+                if (c == 0) {
+                    d = &t[i];
+                } else if (total < cap) {
+                    d = &t[total++];
+                    *d = src;
+                } else {
+                    break;
+                }
+                d->v[0] = a[0], d->v[1] = a[c + 1], d->v[2] = a[c + 2];
+                d->share = 0;
+                d->stays = 0;
+            }
+        }
+        rd_frame->ntris[l] = total;
+    }
+}
+
 /* the translucent list, far to near by each triangle's mean 1/w, those at one depth in the order sent */
 static void draw_list_sorted(int list) {
     const RD_TRI* tris = rd_frame->tris[list];
@@ -950,6 +1040,7 @@ void rd_gx_present(void** xfbs, int nxfb) {
         tex_flush_all();
         tex_failed = 0;
     }
+    clip_far_tris();
     diag_frame();
     /* the frame's 1/w, so that depth can be spread over it */
     for (l = 0; l < RD_LISTS; l++) {
