@@ -654,11 +654,6 @@ static SORT_KEY* sortbuf;
 #define SORT_TOL_SPR (4e-6f)    /* of a depth (1/w), between sprites: float noise only; a sprite's parts are ~1e-5 apart */
 #define SORT_TOL_OBJ (5e-3f)    /* between model triangles: a layer's depth varies across a tilted plane */
 
-static int by_key(const void* a, const void* b) {
-    const SORT_KEY *x = a, *y = b;
-    return x->key < y->key ? -1 : x->key > y->key ? 1 : x->idx - y->idx;
-}
-
 /* a list in the order it was sent: a run at a time of triangles in one state */
 static void draw_list_plain(int list) {
     const RD_TRI* tris = rd_frame->tris[list];
@@ -876,59 +871,100 @@ static int is_sprite(const RD_TRI* t) {
 }
 
 static void draw_list_sorted(int list) {
+    /* radix and counting sorts on buffers made once: two qsorts and a malloc each frame cost milliseconds on the Wii */
+    static uint32_t* kb;
+    static int *ia, *ib, *grp, *cnt;
+    static unsigned hist[2048];
     const RD_TRI* tris = rd_frame->tris[list];
-    int n = rd_frame->ntris[list], i;
-    int* order;
+    int n = rd_frame->ntris[list], i, pass, ngrp;
     if (n == 0) {
         return;
     }
-    for (i = 0; i < n; i++) {
-        const RD_TRI* t = &tris[i];
-        sortbuf[i].key = (t->v[0].z + t->v[1].z + t->v[2].z) * (1.0f / 3.0f);
-        sortbuf[i].idx = i;
-    }
-    /* far to near, then each run of depths close to the run's first is one layer, in the order sent (the PowerVR sorts per
-       pixel and keeps sent order at one depth). Sprites: each tile is 0.001 farther on z than the one before (sprite.c),
-       ~1e-5 of the depth, and must sort by depth (Magneto's cape behind him), so only float noise merges. Models (the
-       select screen's "Recommend!" plate and text, a stage's hill and haze): coplanar layers whose per-triangle mean 1/w
-       differs with where the triangle lies on the plane, so 0.5% merges. Runs, not fixed buckets, so a pair never splits
-       for lying either side of a bucket's edge. */
-    qsort(sortbuf, (size_t)n, sizeof *sortbuf, by_key);
-    {
-        float anchor = sortbuf[0].key, group = 0.0f;
-        int anchor_spr = is_sprite(&tris[sortbuf[0].idx]);
-        for (i = 0; i < n; i++) {
-            int spr = is_sprite(&tris[sortbuf[i].idx]);
-            float tol = (spr || anchor_spr) ? SORT_TOL_SPR : SORT_TOL_OBJ;
-            if (sortbuf[i].key > anchor * (1.0f + tol)) {
-                anchor = sortbuf[i].key;
-                anchor_spr = spr;
-                group += 1.0f;
-            }
-            sortbuf[i].key = group;
+    if (kb == NULL) {
+        kb = (uint32_t*)malloc(sizeof *kb * RD_MAX_TRIS);
+        ia = (int*)malloc(sizeof *ia * RD_MAX_TRIS);
+        ib = (int*)malloc(sizeof *ib * RD_MAX_TRIS);
+        grp = (int*)malloc(sizeof *grp * RD_MAX_TRIS);
+        cnt = (int*)malloc(sizeof *cnt * (RD_MAX_TRIS + 1));
+        if (kb == NULL || ia == NULL || ib == NULL || grp == NULL || cnt == NULL) {
+            free(kb), free(ia), free(ib), free(grp), free(cnt);
+            kb = NULL;
+            draw_list_plain(list);
+            return;
         }
     }
-    qsort(sortbuf, (size_t)n, sizeof *sortbuf, by_key);
-    order = (int*)malloc((size_t)n * sizeof *order);
-    if (order == NULL) {
-        draw_list_plain(list);
-        return;
+    for (i = 0; i < n; i++) {
+        const RD_TRI* t = &tris[i];
+        union { float f; uint32_t u; } k;
+        k.f = (t->v[0].z + t->v[1].z + t->v[2].z) * (1.0f / 3.0f);
+        kb[i] = k.f > 0.0f && k.f < 3e38f ? k.u : 0;       /* a positive float's bits sort as the float */
+        ia[i] = i;
+    }
+    /* far to near (stable, 11 bits a pass), then each run of depths close to the run's first is one layer, in the order sent
+       (the PowerVR sorts per pixel and keeps sent order at one depth). Sprites: each tile is 0.001 farther on z than the one
+       before (sprite.c), ~1e-5 of the depth, and must sort by depth (Magneto's cape behind him), so only float noise merges.
+       Models (the select screen's "Recommend!" plate and text, a stage's hill and haze): coplanar layers whose per-triangle
+       mean 1/w differs with where the triangle lies on the plane, so 0.5% merges. Runs, not fixed buckets, so a pair never
+       splits for lying either side of a bucket's edge. */
+    for (pass = 0; pass < 3; pass++) {
+        int shift = pass * 11, *src = pass & 1 ? ib : ia, *dst = pass & 1 ? ia : ib;
+        unsigned sum = 0;
+        memset(hist, 0, sizeof hist);
+        for (i = 0; i < n; i++) {
+            hist[kb[src[i]] >> shift & 2047]++;
+        }
+        for (i = 0; i < 2048; i++) {
+            unsigned c = hist[i];
+            hist[i] = sum;
+            sum += c;
+        }
+        for (i = 0; i < n; i++) {
+            dst[hist[kb[src[i]] >> shift & 2047]++] = src[i];
+        }
+    }
+    /* three passes leave the order in ib */
+    {
+        union { float f; uint32_t u; } k;
+        float anchor;
+        int anchor_spr = is_sprite(&tris[ib[0]]);
+        k.u = kb[ib[0]];
+        anchor = k.f;
+        ngrp = 0;
+        for (i = 0; i < n; i++) {
+            int spr = is_sprite(&tris[ib[i]]);
+            float tol = (spr || anchor_spr) ? SORT_TOL_SPR : SORT_TOL_OBJ;
+            k.u = kb[ib[i]];
+            if (k.f > anchor * (1.0f + tol)) {
+                anchor = k.f;
+                anchor_spr = spr;
+                ngrp++;
+            }
+            grp[ib[i]] = ngrp;
+        }
+        ngrp++;
+    }
+    /* by layer, and within one in the order sent: a counting sort over the triangles in sent order */
+    memset(cnt, 0, sizeof *cnt * (size_t)(ngrp + 1));
+    for (i = 0; i < n; i++) {
+        cnt[grp[i] + 1]++;
+    }
+    for (i = 0; i < ngrp; i++) {
+        cnt[i + 1] += cnt[i];
     }
     for (i = 0; i < n; i++) {
-        order[i] = sortbuf[i].idx;
+        ia[cnt[grp[i]]++] = i;
     }
     i = 0;
     while (i < n) {
-        int j = i + 1, st = tris[order[i]].state;
-        while (j < n && tris[order[j]].state == st) {
+        int j = i + 1, st = tris[ia[i]].state;
+        while (j < n && tris[ia[j]].state == st) {
             j++;
         }
         if (st < rd_frame->nstates && apply_state(&rd_frame->states[st], list, st)) {
-            draw_run(&rd_frame->states[st], tris, order, i, j);
+            draw_run(&rd_frame->states[st], tris, ia, i, j);
         }
         i = j;
     }
-    free(order);
 }
 
 /* the background plane: three corners (top left, top right, bottom left), the fourth by their plane */

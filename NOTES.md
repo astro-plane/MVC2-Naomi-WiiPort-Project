@@ -274,3 +274,7 @@ Wii test of 4e0aa00: cape right, "Recommend!" still wrong. The select screen's b
 coplanar layers on a tilted plane, so per-triangle mean 1/w differs by position (not float noise). Now two tolerances:
 sprites 4e-6 (cape), model triangles 0.5% (Recommend, hill/haze). Unverified.
 2026-11-30 (user): no round-3 crash since the early fix, and Guile's Sonic Hurricane no longer sticks in any playthrough. Both closed.
+2026-11-30: user: depth and cape fixed (Wii). Builds since the depth work run slow on the Wii: drawing 6-9 ms a fight frame and
+23-116 of 600 frames over budget, against 3.8 ms and 0-2 in the 02:40 log. draw_list_sorted now sorts by radix (3 passes of 11
+bits) and a counting sort by layer on buffers made once, instead of two qsorts and a malloc a frame. If still slow, next
+suspect: near-clipped stage triangles now drawn (were dropped before 6463cd6), GPU fill.
