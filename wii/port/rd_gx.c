@@ -518,7 +518,16 @@ static int apply_state(const RD_STATE* s, int list, int st) {
         GX_SetZMode(GX_TRUE, zfunc[s->depth & 7], s->zwrite ? GX_TRUE : GX_FALSE);
     } else {
         /* punch-through and translucent: nearer or equal passes (1/w greater or equal), only punch-through writes */
-        GX_SetZMode(GX_TRUE, GX_LEQUAL, list == RD_PUNCH ? GX_TRUE : GX_FALSE);
+        static int ztrans = -1;
+        if (ztrans < 0) {
+            const char* z = config_get("ztrans");
+            ztrans = z != NULL && strcmp(z, "state") == 0;      /* mvc2.cfg "ztrans = state": the game's own depth compare and write */
+        }
+        if (ztrans) {
+            GX_SetZMode(GX_TRUE, zfunc[s->depth & 7], s->zwrite ? GX_TRUE : GX_FALSE);
+        } else {
+            GX_SetZMode(GX_TRUE, GX_LEQUAL, list == RD_PUNCH ? GX_TRUE : GX_FALSE);
+        }
     }
     if (list == RD_TRANS) {
         GX_SetBlendMode(GX_BM_BLEND, src_factor(s->src), dst_factor(s->dst), GX_LO_CLEAR);
