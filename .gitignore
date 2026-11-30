@@ -22,3 +22,5 @@ rom/
 **/.DS_Store
 __pycache__/
 *.pyc
+wii/channel/template.wad
+build-channel/
