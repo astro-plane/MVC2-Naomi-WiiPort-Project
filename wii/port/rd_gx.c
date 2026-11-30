@@ -673,6 +673,10 @@ static void draw_run(const RD_STATE* s, const RD_TRI* tris, const int* idx, int 
         while (j < i1 && n < 20000) {
             int uj = idx ? idx[j] : j;
             const RD_TRI* u = &tris[uj];
+            if (j + 3 < i1) {
+                const char* q = (const char*)&tris[idx ? idx[j + 3] : j + 3];
+                __builtin_prefetch(q), __builtin_prefetch(q + 32), __builtin_prefetch(q + 64), __builtin_prefetch(q + 87);
+            }
             int ok = tri_ok_i(s, u, uj);
             if (ok) {
                 if (tri_flat_i(u, uj) != mode) {
@@ -691,6 +695,10 @@ static void draw_run(const RD_STATE* s, const RD_TRI* tris, const int* idx, int 
             const RD_VTX* col0;
             if (!ok_cache[i - i0]) {
                 continue;
+            }
+            if (idx != NULL && i + 3 < i1) {        /* the Wii's CPU doesn't fetch ahead by itself: the triangle a few ahead, in sorted order, is read from memory now */
+                const char* q = (const char*)&tris[idx[i + 3]];
+                __builtin_prefetch(q), __builtin_prefetch(q + 32), __builtin_prefetch(q + 64), __builtin_prefetch(q + 87);
             }
             u = &tris[idx ? idx[i] : i];
             col0 = s->flat ? &u->v[2] : NULL;
@@ -838,6 +846,7 @@ static void clip_far_tris(float* zlo_out, float* zhi_out) {
             CV a[10], b[10];
             int m = 3, k, c;
             const RD_TRI* sp = &t[i];
+            __builtin_prefetch((const char*)&t[i + 3]), __builtin_prefetch((const char*)&t[i + 3] + 32), __builtin_prefetch((const char*)&t[i + 3] + 64), __builtin_prefetch((const char*)&t[i + 3] + 87);     /* the Wii's CPU doesn't fetch ahead by itself */
             RD_TRI src;
             /* the common case first, cheaply: this runs over every triangle of every frame */
             if (fabsf(sp->v[0].x) < 1e5f && fabsf(sp->v[1].x) < 1e5f && fabsf(sp->v[2].x) < 1e5f && fabsf(sp->v[0].y) < 1e5f &&

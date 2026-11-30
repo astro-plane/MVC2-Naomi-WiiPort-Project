@@ -22,6 +22,7 @@
 #define EPS_FLAT 4e-6       /* of a 1/w: a sprite's layers are 1e-5 apart */
 #define EPS_TILT 3e-4       /* a tilted plane's corners, as the model's float arithmetic leaves them */
 #define PLANE_GROUP_MAX 32  /* a group of more triangles than this is a mesh, not a flat layer: no plane test */
+#define PREFETCH_TRI(p) (__builtin_prefetch((const char*)(p)), __builtin_prefetch((const char*)(p) + 32), __builtin_prefetch((const char*)(p) + 64), __builtin_prefetch((const char*)(p) + 87))
 #define NEIGHBOURS 24       /* a group is compared with this many after it: a model's layers are sent together */
 
 static int valid_z(float z) {
@@ -161,7 +162,7 @@ static int on_plane(const GPLANE* p, const RD_TRI* t, double eps) {
  * Returns 0 if it had no memory (the caller draws in the order sent).
  */
 int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int ng, int* order, const RD_STATE* states, int nstates) {
-    typedef struct { uint32_t k; int i; } KI;      /* a key and the triangle it belongs to travel together: the sort reads them in order */
+    typedef struct { uint32_t k; uint16_t i, st; } KI;      /* a key and the triangle it belongs to travel together: the sort reads them in order */
     static KI *pa, *pb;
     static float* key;
     static int cap;
@@ -190,8 +191,10 @@ int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int 
         }
     }
     for (i = 0; i < n; i++) {
+        PREFETCH_TRI(&tris[i + 3]);        /* the Wii's CPU doesn't fetch ahead by itself, and waits on the memory for every line */
         key[i] = vis_max_z(&tris[i]);
         tri_info(&tris[i], i);
+        pa[i].st = tris[i].state;
     }
     if (ng > 1024) {
         ng = 1024;
@@ -277,7 +280,7 @@ int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int 
         union { float f; uint32_t u; } k;
         k.f = key[i];
         pa[i].k = k.f > 0.0f && k.f < 3e38f ? k.u : 0;       /* a positive float's bits sort as the float */
-        pa[i].i = i;
+        pa[i].i = (uint16_t)i;
     }
     /* far to near, triangles of one key in the order sent: a stable radix sort, 11 bits a pass, the three counts in one look at the keys */
     {
@@ -313,7 +316,7 @@ int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int 
         }
         for (i = 0; i < n; i++) {
             order[i] = src[i].i;
-            ostate[i] = tris[src[i].i].state;
+            ostate[i] = src[i].st;
         }
         return 1;
     }
