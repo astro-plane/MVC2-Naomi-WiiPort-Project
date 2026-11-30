@@ -423,6 +423,8 @@ static void bmp_write(const char* path, int w, int h, void (*row)(int y, uint8_t
         row(y, line, arg);
         fwrite(line, 1, stride, f);
     }
+    fflush(f);
+    fsync(fileno(f));      /* the card keeps the file, not just the log */
     fclose(f);
     free(line);
 }

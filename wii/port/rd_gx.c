@@ -21,6 +21,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -961,6 +962,8 @@ int rd_gx_dump_trans(const char* path) {
         put32(b, (uint32_t)grp_start[g]), put32(b + 4, (uint32_t)grp_end[g]);
         fwrite(b, 1, 8, f);
     }
+    fflush(f);
+    fsync(fileno(f));
     fclose(f);
     return 1;
 }
