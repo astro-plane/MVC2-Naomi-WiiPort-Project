@@ -16,7 +16,7 @@ SD="$HOME/Library/Application Support/Dolphin/Wii/sd.raw"
 mkdir -p /tmp/sdv
 hdiutil attach "$SD" -mountpoint /tmp/sdv -nobrowse >/dev/null || exit 1
 CFG=/tmp/sdv/mvc2/mvc2.cfg
-grep -v "^loopfights" "$CFG" > /tmp/mvc2.cfg.new; [ "$FL" != 0 ] \&\& echo "loopfights = $FL" >> /tmp/mvc2.cfg.new; cp /tmp/mvc2.cfg.new "$CFG"
+grep -v "^loopfights" "$CFG" > /tmp/mvc2.cfg.new; [ "$FL" != 0 ] && echo "loopfights = $FL" >> /tmp/mvc2.cfg.new; cp /tmp/mvc2.cfg.new "$CFG"
 grep loopfights "$CFG"
 hdiutil detach /tmp/sdv >/dev/null
 DUMP="$HOME/Library/Application Support/Dolphin/Dump/Frames"
