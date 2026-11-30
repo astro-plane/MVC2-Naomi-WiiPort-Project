@@ -297,21 +297,6 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
         bytes += level_bytes(efmt, w >> k > 1 ? w >> k : 1, h >> k > 1 ? h >> k : 1);
     }
     t->w = w, t->h = h, t->levels = levels;
-    {
-        /* the first texture of each size, format and mip count; a later one of the same kind is only counted */
-        static unsigned seen[200], count[200], nseen, nall;
-        unsigned key = (unsigned)w << 16 | (unsigned)h << 4 | (unsigned)src->format | (unsigned)levels << 28, q;
-        nall++;
-        for (q = 0; q < nseen && seen[q] != key; q++) {
-        }
-        if (q == nseen && nseen < 200) {
-            seen[nseen] = key, count[nseen++] = 0;
-            host_log("rd_gx: new kind %dx%d fmt %d levels %d corner %d (texture #%u)", w, h, src->format, levels, src->corner, nall);
-        }
-        if (q < nseen && ++count[q] % 2000 == 0) {
-            host_log("rd_gx: kind %dx%d fmt %d made %u times", w, h, src->format, count[q]);
-        }
-    }
     t->pal = efmt == RD_PAL4 ? 4 : efmt == RD_PAL8 ? 8 : 0;
     t->fmt = t->pal == 4 ? GX_TF_CI4 : t->pal == 8 ? GX_TF_CI8 : efmt == RD_RGB565 ? GX_TF_RGB565 : GX_TF_RGB5A3;
     if (tex_pool == NULL && !tex_pool_tried) {
