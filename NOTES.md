@@ -253,3 +253,8 @@ Plasma balls work.
 - Paused: channel WAD (wii/channel), CD-remaster music swap.
 
 Verified 2026-11-30 (latest): rank-screen plasma tunnel fixed (near-clipped triangles were dropped by sane(); now cut to the screen edges in clip_far_tris, in doubles). Far hill colour flicker fixed (bucketed sort). Still open: Cyclops Mega Optic Blast beam pieces, Magneto's cape drawn over his body (try mvc2.cfg "zbias = 0").
+
+2026-11-30: sprites drawn in the wrong order (Iron Man over his Proton Cannon, Magneto's cape over him, likely the Cyclops beam
+and the Desert attract shapes) came from 97173da's sort buckets: zrange * 5e-4 is ~0.005 when a 3D stage is in the frame, while
+sprite priorities are ~2e-4 apart in 1/w, so all sprites shared a bucket and went in submission order. Not byte order: prio is a
+byte copied whole from the frame data. Buckets are now relative to the depth (log2 * 262144, ~2.6e-6).

@@ -651,7 +651,7 @@ typedef struct {
 } SORT_KEY;
 
 static SORT_KEY* sortbuf;
-#define SORT_STEP (5e-4f)
+#define SORT_SCALE (262144.0f)    /* buckets per doubling of 1/w: depths within about 2.6e-6 of each other are one */
 
 static int by_key(const void* a, const void* b) {
     const SORT_KEY *x = a, *y = b;
@@ -879,10 +879,12 @@ static void draw_list_sorted(int list) {
     }
     for (i = 0; i < n; i++) {
         const RD_TRI* t = &tris[i];
-        /* depths within SORT_STEP of the frame's range count as one: layers the game puts at the same depth (a plate and
+        /* depths within a few millionths of each other count as one: layers the game puts at the same depth (a plate and
            its text) go in the order sent, as on the PowerVR, and not by the last bits of their float depths */
         float mean = (t->v[0].z + t->v[1].z + t->v[2].z) * (1.0f / 3.0f);
-        sortbuf[i].key = zrange > 0.0f ? floorf(mean / (zrange * SORT_STEP)) : mean;
+        /* the step is relative to the depth, not the frame's range: a sprite's 1/w is about 1/100, its priorities 2e-4
+           apart and the game's steps within one priority (0.001 on z) about 1e-7, while a 3D stage makes the range ~10 */
+        sortbuf[i].key = mean > 0.0f ? floorf(log2f(mean) * SORT_SCALE) : -1e30f;
         sortbuf[i].idx = i;
     }
     qsort(sortbuf, (size_t)n, sizeof *sortbuf, by_key);
