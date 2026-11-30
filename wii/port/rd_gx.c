@@ -630,25 +630,52 @@ static inline void send(const RD_VTX* v, int flat_z, const RD_VTX* col, int orth
 
 /* the triangles tri[idx[i0..i1)] (all of one state), in order, a run at a time of those that go the same way */
 static unsigned long long pt_sort, pt_cnt, pt_snd;     /* ticks in the translucent sort, the count of a run, the vertices of a run (every list) */
+extern const uint8_t* rd_order_flags(void);
+extern const float* rd_order_area(void);
+extern const uint16_t* rd_order_states(void);
+static const uint8_t* ord_flags;        /* while the sorted list is drawn: what rd_order worked out for each triangle (by its index in the list) */
+static const float* ord_area;
 static uint8_t ok_cache[RD_MAX_TRIS];       /* tri_ok of each triangle of the run being drawn: worked out once, not for the count and again for the vertices */
+
+static inline int tri_ok_i(const RD_STATE* s, const RD_TRI* t, int ti) {
+    if (ord_flags != NULL) {
+        uint8_t f = ord_flags[ti];
+        float area;
+        if (f & 4) {
+            return tri_ok(s, t);
+        }
+        if (!(f & 1)) {
+            return 0;
+        }
+        area = ord_area[ti];
+        return !((s->cull != 0 && fabsf(area) < (float)RD_CULL_VAL) || (s->cull == 2 && area < 0) || (s->cull == 3 && area > 0));
+    }
+    return tri_ok(s, t);
+}
+
+static inline int tri_flat_i(const RD_TRI* t, int ti) {
+    return ord_flags != NULL && !(ord_flags[ti] & 4) ? (ord_flags[ti] >> 1 & 1) : tri_flat(t);
+}
 
 static void draw_run(const RD_STATE* s, const RD_TRI* tris, const int* idx, int i0, int i1) {
     int i = i0;
     while (i < i1) {
         int j = i, n = 0, mode;
-        const RD_TRI* t = &tris[idx ? idx[i] : i];
+        int ti = idx ? idx[i] : i;
+        const RD_TRI* t = &tris[ti];
         u64 t_a = gettime(), t_b, t_c;
-        if (!tri_ok(s, t)) {
+        if (!tri_ok_i(s, t, ti)) {
             i++;
             continue;
         }
-        mode = tri_flat(t);
+        mode = tri_flat_i(t, ti);
         /* the run of triangles after it that are drawn and go the same way */
         while (j < i1 && n < 20000) {
-            const RD_TRI* u = &tris[idx ? idx[j] : j];
-            int ok = tri_ok(s, u);
+            int uj = idx ? idx[j] : j;
+            const RD_TRI* u = &tris[uj];
+            int ok = tri_ok_i(s, u, uj);
             if (ok) {
-                if (tri_flat(u) != mode) {
+                if (tri_flat_i(u, uj) != mode) {
                     break;
                 }
                 n++;
@@ -1009,18 +1036,23 @@ static void draw_list_sorted(int list) {
             return;
         }
     }
-    i = 0;
-    while (i < n) {
-        j = i + 1;
-        st = tris[order_buf[i]].state;
-        while (j < n && tris[order_buf[j]].state == st) {
-            j++;
+    ord_flags = rd_order_flags(), ord_area = rd_order_area();
+    {
+        const uint16_t* os = rd_order_states();
+        i = 0;
+        while (i < n) {
+            j = i + 1;
+            st = os[i];
+            while (j < n && os[j] == st) {
+                j++;
+            }
+            if (st < rd_frame->nstates && apply_state(&rd_frame->states[st], list, st)) {
+                draw_run(&rd_frame->states[st], tris, order_buf, i, j);
+            }
+            i = j;
         }
-        if (st < rd_frame->nstates && apply_state(&rd_frame->states[st], list, st)) {
-            draw_run(&rd_frame->states[st], tris, order_buf, i, j);
-        }
-        i = j;
     }
+    ord_flags = NULL, ord_area = NULL;
 }
 
 /* the background plane: three corners (top left, top right, bottom left), the fourth by their plane */

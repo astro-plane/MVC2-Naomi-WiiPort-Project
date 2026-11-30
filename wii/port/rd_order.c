@@ -21,6 +21,7 @@
 #define SCREEN_H 480.0
 #define EPS_FLAT 4e-6       /* of a 1/w: a sprite's layers are 1e-5 apart */
 #define EPS_TILT 3e-4       /* a tilted plane's corners, as the model's float arithmetic leaves them */
+#define PLANE_GROUP_MAX 32  /* a group of more triangles than this is a mesh, not a flat layer: no plane test */
 #define NEIGHBOURS 24       /* a group is compared with this many after it: a model's layers are sent together */
 
 static int valid_z(float z) {
@@ -43,6 +44,11 @@ static float vis_max_z(const RD_TRI* t) {
     }
     if (inside) {
         return zmax;
+    }
+    for (k = 0; k < 3; k++) {       /* the nearest corner on the screen: that is the answer, with no polygon to clip */
+        if (v[k].z == zmax && v[k].x >= 0.0f && v[k].x <= (float)SCREEN_W && v[k].y >= 0.0f && v[k].y <= (float)SCREEN_H) {
+            return zmax;
+        }
     }
     {
         double area = ((double)v[1].x - v[0].x) * ((double)v[2].y - v[0].y) - ((double)v[2].x - v[0].x) * ((double)v[1].y - v[0].y);
@@ -88,6 +94,33 @@ static float vis_max_z(const RD_TRI* t) {
     }
 }
 
+/* per triangle, worked out in the sort's one look at them, so that drawing needn't read the triangles again just to count them:
+   1 usable and on screen (the float area is good enough), 2 flat in depth, 4 not one of those: the full test decides */
+static uint16_t* ostate;
+const uint16_t* rd_order_states(void) { return ostate; }       /* the state of the triangle at each place of the order */
+static uint8_t* tflags;
+static float* tarea;
+const uint8_t* rd_order_flags(void) { return tflags; }
+const float* rd_order_area(void) { return tarea; }
+
+static void tri_info(const RD_TRI* t, int i) {
+    const RD_VTX *a = &t->v[0], *b = &t->v[1], *c = &t->v[2];
+    uint8_t f = 0;
+    float area = 0.0f;
+    if (fabsf(a->x) < 2048.0f && fabsf(b->x) < 2048.0f && fabsf(c->x) < 2048.0f && fabsf(a->y) < 2048.0f && fabsf(b->y) < 2048.0f &&
+        fabsf(c->y) < 2048.0f && fabsf(a->u) < 1e7f && fabsf(b->u) < 1e7f && fabsf(c->u) < 1e7f && fabsf(a->v) < 1e7f &&
+        fabsf(b->v) < 1e7f && fabsf(c->v) < 1e7f && valid_z(a->z) && valid_z(b->z) && valid_z(c->z)) {
+        area = (b->x - a->x) * (c->y - a->y) - (b->y - a->y) * (c->x - a->x);
+        f = (area != 0.0f && area == area) ? 1 : 0;
+        if (a->z == b->z && b->z == c->z) {
+            f |= 2;
+        }
+    } else {
+        f = 4;
+    }
+    tflags[i] = f, tarea[i] = area;
+}
+
 typedef struct {
     double zx, zy, c;       /* 1/w = zx * x + zy * y + c */
     int ref;                /* the triangle the plane was made from */
@@ -101,6 +134,20 @@ static int find(GPLANE* g, int a) {
         a = g[a].cls;
     }
     return a;
+}
+
+/* the corners usable and the triangle not a line (what plane_of needs, without the plane) */
+static int valid_tri(const RD_TRI* t) {
+    const RD_VTX* v = t->v;
+    int k;
+    double area;
+    for (k = 0; k < 3; k++) {
+        if (!valid_z(v[k].z) || !(fabsf(v[k].x) < 1e6f && fabsf(v[k].y) < 1e6f)) {
+            return 0;
+        }
+    }
+    area = ((double)v[1].x - v[0].x) * ((double)v[2].y - v[0].y) - ((double)v[2].x - v[0].x) * ((double)v[1].y - v[0].y);
+    return area != 0.0 && area == area;
 }
 
 static int plane_of(const RD_TRI* t, GPLANE* p) {
@@ -139,34 +186,37 @@ static int on_plane(const GPLANE* p, const RD_TRI* t, double eps) {
  * Returns 0 if it had no memory (the caller draws in the order sent).
  */
 int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int ng, int* order, const RD_STATE* states, int nstates) {
-    static uint32_t* kb;
+    typedef struct { uint32_t k; int i; } KI;      /* a key and the triangle it belongs to travel together: the sort reads them in order */
+    static KI *pa, *pb;
     static float* key;
-    static int *ia, *ib, cap;
+    static int cap;
     static GPLANE* gp;
     static float* ckey;
     int i, g, h, pass;
     if (n <= 0) {
         return 1;
     }
-    if (cap < n || kb == NULL) {
+    if (cap < n || pa == NULL) {
         int c = n > RD_MAX_TRIS ? n : RD_MAX_TRIS;
-        free(kb), free(key), free(ia), free(ib), free(gp), free(ckey);
-        kb = (uint32_t*)malloc(sizeof *kb * (size_t)c);
+        free(pa), free(pb), free(key), free(gp), free(ckey), free(tflags), free(tarea), free(ostate);
+        ostate = (uint16_t*)malloc(sizeof *ostate * (size_t)c);
+        tflags = (uint8_t*)malloc((size_t)c);
+        tarea = (float*)malloc(sizeof *tarea * (size_t)c);
+        pa = (KI*)malloc(sizeof *pa * (size_t)c);
+        pb = (KI*)malloc(sizeof *pb * (size_t)c);
         key = (float*)malloc(sizeof *key * (size_t)c);
-        ia = (int*)malloc(sizeof *ia * (size_t)c);
-        ib = (int*)malloc(sizeof *ib * (size_t)c);
         gp = (GPLANE*)malloc(sizeof *gp * 1024);
         ckey = (float*)malloc(sizeof *ckey * 1024);
         cap = c;
-        if (kb == NULL || key == NULL || ia == NULL || ib == NULL || gp == NULL || ckey == NULL) {
-            free(kb), free(key), free(ia), free(ib), free(gp), free(ckey);
-            kb = NULL, cap = 0;
+        if (pa == NULL || pb == NULL || key == NULL || gp == NULL || ckey == NULL || tflags == NULL || tarea == NULL || ostate == NULL) {
+            free(pa), free(pb), free(key), free(gp), free(ckey), free(tflags), free(tarea), free(ostate);
+            pa = NULL, pb = NULL, key = NULL, gp = NULL, ckey = NULL, tflags = NULL, tarea = NULL, ostate = NULL, cap = 0;
             return 0;
         }
     }
     for (i = 0; i < n; i++) {
         key[i] = vis_max_z(&tris[i]);
-        ia[i] = i;
+        tri_info(&tris[i], i);
     }
     if (ng > 1024) {
         ng = 1024;
@@ -180,16 +230,15 @@ int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int 
             if (key[i] > ckey[g]) {
                 ckey[g] = key[i];
             }
-            if (p->ref < 0 && plane_of(&tris[i], p)) {
+            if (p->ref < 0 && ge[g] - gs[g] <= PLANE_GROUP_MAX && plane_of(&tris[i], p)) {
                 p->ref = i;
             }
         }
-        if (p->ref >= 0) {
+        if (p->ref >= 0 && ge[g] - gs[g] <= PLANE_GROUP_MAX) {
             double eps = p->flat ? EPS_FLAT : EPS_TILT;
             p->ok = 1;
             for (i = gs[g]; i < ge[g] && i < n; i++) {
-                GPLANE q;
-                if (plane_of(&tris[i], &q) && !on_plane(p, &tris[i], eps)) {
+                if (valid_tri(&tris[i]) && !on_plane(p, &tris[i], eps)) {
                     p->ok = 0;
                     break;
                 }
@@ -252,15 +301,16 @@ int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int 
     for (i = 0; i < n; i++) {
         union { float f; uint32_t u; } k;
         k.f = key[i];
-        kb[i] = k.f > 0.0f && k.f < 3e38f ? k.u : 0;       /* a positive float's bits sort as the float */
+        pa[i].k = k.f > 0.0f && k.f < 3e38f ? k.u : 0;       /* a positive float's bits sort as the float */
+        pa[i].i = i;
     }
     /* far to near, triangles of one key in the order sent: a stable radix sort, 11 bits a pass, the three counts in one look at the keys */
     {
         static unsigned hs[3][2048];
-        int *src = ia, *dst = ib;
+        KI *src = pa, *dst = pb;
         memset(hs, 0, sizeof hs);
         for (i = 0; i < n; i++) {
-            uint32_t k = kb[i];
+            uint32_t k = pa[i].k;
             hs[0][k & 2047]++, hs[1][k >> 11 & 2047]++, hs[2][k >> 22 & 2047]++;
         }
         for (pass = 0; pass < 3; pass++) {
@@ -279,15 +329,17 @@ int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int 
                 continue;
             }
             for (i = 0; i < n; i++) {
-                int t = src[i];
-                dst[h[kb[t] >> shift & 2047]++] = t;
+                dst[h[src[i].k >> shift & 2047]++] = src[i];
             }
             {
-                int* x = src;
+                KI* x = src;
                 src = dst, dst = x;
             }
         }
-        memcpy(order, src, sizeof *order * (size_t)n);
+        for (i = 0; i < n; i++) {
+            order[i] = src[i].i;
+            ostate[i] = tris[src[i].i].state;
+        }
         return 1;
     }
 }
