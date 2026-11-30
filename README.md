@@ -1,5 +1,5 @@
 # MVC2-Naomi-WiiPort-Project
-port *Marvel vs. Capcom 2* to the Nintendo Wii.
+A in progress port of *Marvel vs. Capcom 2* to the Nintendo Wii.
 
 This builds on [gibletto/mvc2-naomi-dc](https://github.com/gibletto/mvc2-naomi-dc), an AGPL-3.0 decompilation of the game
 with PC, 3DS, PSP and MiSTer ports. That project is included here, unmodified, as the git submodule `upstream/`; the
