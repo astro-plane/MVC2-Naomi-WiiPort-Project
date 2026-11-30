@@ -1,0 +1,104 @@
+--- a/src/sprite.c
++++ b/src/sprite.c
+@@ -41,6 +41,16 @@
+ #define FONT_TEX	( ( void * )RAM_ADRS( 0x0CC00000 ) )
+ #define SPR_BUFF	( ( Uint8 * )RAM_ADRS( 0x0CE60000 ) )	/* where the cells are unpacked */
+ 
++#ifdef WII_BE
++/* col_work holds colours the way this CPU reads them, so the game's sums on them work; the disc's are
++   little-endian, and so is what the palette upload takes */
++#define COL_IN( v )	( ( Uint16 )__builtin_bswap16( ( Uint16 )( v ) ) )
++#define COL_OUT( v )	( ( Uint16 )__builtin_bswap16( ( Uint16 )( v ) ) )
++#else
++#define COL_IN( v )	( v )
++#define COL_OUT( v )	( v )
++#endif
++
+ static Sint32 spr_frame_cnt;	/* a frame count */
+ static Sint32 spr_list_type;	/* the sprites' list type */
+ static Sint32 spr_attr;	/* the sprites' depth test */
+@@ -180,13 +190,13 @@
+ 			top = dst ;
+ 			n = 16 ;
+ 			do {
+-				if( cw->trans_flag & 1 ) *dst ++ = *src ++ ;
++				if( cw->trans_flag & 1 ) *dst ++ = COL_OUT( *src ++ ) ;
+ 				else if( cw->trans_flag & 2 ){
+ 					a = ( c = *src ) & 0xf000 ; src ++ ;
+ 					r = ( ( c & 0x0f00 ) >> 1 ) & 0x0f00 ;
+ 					g = ( ( c & 0x00f0 ) >> 1 ) & 0x00f0 ;
+ 					b = ( c & 0x000f ) >> 1 & 0x000f ;
+-					*dst ++ = a | r | g | b ;
++					*dst ++ = COL_OUT( a | r | g | b ) ;
+ 				}
+ 				n -- ;
+ 			} while( n ) ;
+@@ -213,7 +223,7 @@
+ 	while( i < cnt ){
+ 		cw->trans_flag = 1 ;
+ 		dst = cw->col ;
+-		for( j = 0 ; j < 16 ; j ++ ) *dst ++ = *adrs ++ ;
++		for( j = 0 ; j < 16 ; j ++ ) *dst ++ = COL_IN( *adrs ++ ) ;
+ 		cw ++ ;
+ 		i ++ ;
+ 	}
+--- a/src/pl_char.c
++++ b/src/pl_char.c
+@@ -29,6 +29,12 @@
+ #define cg_ok( w ) 1
+ #endif
+ #define CG( w )	( *( CHAR_DATA * )&( w )->cg_prm )
++#ifdef WII_BE
++/* the disc's colours are little-endian; col_work holds them as this CPU reads them (sprite.c) */
++#define COL_IN( v )	( ( Uint16 )__builtin_bswap16( ( Uint16 )( v ) ) )
++#else
++#define COL_IN( v )	( v )
++#endif
+ 
+ /* the special palette lines, after the six colours' eight lines of 16 */
+ #define EF_COL_ADRS( pl )	( ( Uint16 * )( ( pl )->col_adrs + ( ( pl )->col_cnt * 128 + 0x300 ) * 2 ) )
+@@ -223,7 +229,7 @@
+ 	while( i < cnt ){
+ 		col->trans_flag = 1 ;
+ 		dst = col->col ;
+-		for( j = 0 ; j < 16 ; j ++ ) *dst ++ = *adrs ++ ;
++		for( j = 0 ; j < 16 ; j ++ ) *dst ++ = COL_IN( *adrs ++ ) ;
+ 		col ++ ;
+ 		i ++ ;
+ 	}
+@@ -247,7 +253,7 @@
+ 		adrs = get_pl_col_adrs( pl_w ) ;
+ 		col->trans_flag = 1 ;
+ 		dst = col->col ;
+-		for( j = 0 ; j < 16 ; j ++ ) *dst ++ = *adrs ++ ;
++		for( j = 0 ; j < 16 ; j ++ ) *dst ++ = COL_IN( *adrs ++ ) ;
+ 		col ++ ;
+ 		i = pl_w->pl_color ;
+ 		i = ( i * 8 + 1 ) * 16 ;
+@@ -256,7 +262,7 @@
+ 		while( i < 8 ){
+ 			col->trans_flag = 1 ;
+ 			dst = col->col ;
+-			for( j = 0 ; j < 16 ; j ++ ) *dst ++ = *adrs ++ ;
++			for( j = 0 ; j < 16 ; j ++ ) *dst ++ = COL_IN( *adrs ++ ) ;
+ 			col ++ ;
+ 			i ++ ;
+ 		}
+@@ -351,7 +357,7 @@
+ 	while( i < cnt ){
+ 		cw->trans_flag = 1 ;
+ 		dst = cw->col ;
+-		for( j = 0 ; j < 16 ; j ++ ) *dst ++ = *adrs ++ ;
++		for( j = 0 ; j < 16 ; j ++ ) *dst ++ = COL_IN( *adrs ++ ) ;
+ 		cw ++ ;
+ 		i ++ ;
+ 	}
+@@ -372,7 +378,7 @@
+ 	while( i < cnt ){
+ 		cw->trans_flag = 1 ;
+ 		dst = cw->col ;
+-		for( j = 0 ; j < 16 ; j ++ ) *dst ++ = *adrs ++ ;
++		for( j = 0 ; j < 16 ; j ++ ) *dst ++ = COL_IN( *adrs ++ ) ;
+ 		cw ++ ;
+ 		i ++ ;
+ 	}
