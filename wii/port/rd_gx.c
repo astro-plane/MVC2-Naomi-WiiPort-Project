@@ -713,9 +713,9 @@ static void diag_frame(void) {
 
 /* a triangle whose corners the near plane threw far off the screen (the rank tunnel's walls) is cut to the screen's
    edges here, as the PowerVR's guard band does, its pieces going in its place and after the list's last triangle */
-#define CLIP_LO (-1500.0f)
-#define CLIP_HX (2140.0f)
-#define CLIP_HY (1980.0f)
+#define CLIP_LO (-64.0f)
+#define CLIP_HX (704.0f)
+#define CLIP_HY (544.0f)
 
 /* corners as doubles: a float's steps at 1e8 are a few pixels, enough to throw a cut edge across the screen */
 typedef struct {
