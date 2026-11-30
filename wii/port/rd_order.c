@@ -50,47 +50,22 @@ static float vis_max_z(const RD_TRI* t) {
             return zmax;
         }
     }
-    {
-        double area = ((double)v[1].x - v[0].x) * ((double)v[2].y - v[0].y) - ((double)v[2].x - v[0].x) * ((double)v[1].y - v[0].y);
-        double zx, zy, px[10], py[10], qx[10], qy[10], best = 0.0;
-        int n = 3, m, e, i;
-        if (area == 0.0 || !(area == area)) {
+    {   /* partly off the screen: the plane's 1/w at each corner moved onto the screen (no polygon to clip) */
+        float area = (v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[2].x - v[0].x) * (v[1].y - v[0].y), best = 0.0f;
+        float zx, zy, r;
+        if (area == 0.0f || !(area == area)) {
             return zmax;
         }
-        zx = (((double)v[1].z - v[0].z) * ((double)v[2].y - v[0].y) - ((double)v[2].z - v[0].z) * ((double)v[1].y - v[0].y)) / area;
-        zy = (((double)v[2].z - v[0].z) * ((double)v[1].x - v[0].x) - ((double)v[1].z - v[0].z) * ((double)v[2].x - v[0].x)) / area;
+        r = 1.0f / area;
+        zx = ((v[1].z - v[0].z) * (v[2].y - v[0].y) - (v[2].z - v[0].z) * (v[1].y - v[0].y)) * r;
+        zy = ((v[2].z - v[0].z) * (v[1].x - v[0].x) - (v[1].z - v[0].z) * (v[2].x - v[0].x)) * r;
         for (k = 0; k < 3; k++) {
-            px[k] = v[k].x, py[k] = v[k].y;
-        }
-        /* Sutherland-Hodgman against the four edges of the screen */
-        for (e = 0; e < 4; e++) {
-            double lim = e == 0 ? 0.0 : e == 1 ? SCREEN_W : e == 2 ? 0.0 : SCREEN_H;
-            m = 0;
-            for (i = 0; i < n; i++) {
-                int j = (i + 1) % n;
-                double a = e < 2 ? px[i] : py[i], b = e < 2 ? px[j] : py[j];
-                int ina = e == 0 || e == 2 ? a >= lim : a <= lim, inb = e == 0 || e == 2 ? b >= lim : b <= lim;
-                if (ina != inb && m < 10) {
-                    double s = (lim - a) / (b - a);
-                    qx[m] = px[i] + (px[j] - px[i]) * s, qy[m] = py[i] + (py[j] - py[i]) * s;
-                    m++;
-                }
-                if (inb && m < 10) {
-                    qx[m] = px[j], qy[m] = py[j];
-                    m++;
-                }
-            }
-            n = m;
-            memcpy(px, qx, sizeof(double) * (size_t)n), memcpy(py, qy, sizeof(double) * (size_t)n);
-            if (n < 3) {
-                return zmax;
-            }
-        }
-        for (i = 0; i < n; i++) {
-            double z = v[0].z + zx * (px[i] - v[0].x) + zy * (py[i] - v[0].y);
+            float cx = v[k].x < 0.0f ? 0.0f : v[k].x > (float)SCREEN_W ? (float)SCREEN_W : v[k].x;
+            float cy = v[k].y < 0.0f ? 0.0f : v[k].y > (float)SCREEN_H ? (float)SCREEN_H : v[k].y;
+            float z = v[0].z + zx * (cx - v[0].x) + zy * (cy - v[0].y);
             best = z > best ? z : best;
         }
-        return best > 0.0 ? (float)best : zmax;
+        return best > 0.0f ? best : zmax;
     }
 }
 
