@@ -677,7 +677,7 @@ static void draw_list_plain(int list) {
 
 /* diagnostic (remove when the Cyclops beam is sorted): triangles the draw skips for their numbers, not their state, and the
    frame's largest translucent/opaque sprite quads, so that a beam with pieces missing can be told from one that is not sent */
-static void diag_frame(void) {
+static void __attribute__((unused)) diag_frame(void) {
     static unsigned lines;
     int l, i, rej[4] = { 0, 0, 0, 0 }, shown = 0, big = 0;
     if (lines > 160) {
@@ -779,15 +779,21 @@ static void clip_far_tris(void) {
         for (i = 0; i < n; i++) {
             CV a[10], b[10];
             int m = 3, k, c;
-            const RD_TRI src = t[i];
+            const RD_TRI* sp = &t[i];
+            RD_TRI src;
+            /* the common case first, cheaply: this runs over every triangle of every frame */
+            if (fabsf(sp->v[0].x) < 1e5f && fabsf(sp->v[1].x) < 1e5f && fabsf(sp->v[2].x) < 1e5f && fabsf(sp->v[0].y) < 1e5f &&
+                fabsf(sp->v[1].y) < 1e5f && fabsf(sp->v[2].y) < 1e5f) {
+                continue;
+            }
+            src = *sp;
             for (k = 0; k < 3; k++) {
                 const RD_VTX* v = &src.v[k];
                 if (!valid_z(v->z) || !(fabsf(v->x) < 1e9f && fabsf(v->y) < 1e9f && fabsf(v->u) < 1e9f && fabsf(v->v) < 1e9f)) {
                     break;
                 }
             }
-            if (k < 3 || (fabsf(src.v[0].x) < 1e5f && fabsf(src.v[1].x) < 1e5f && fabsf(src.v[2].x) < 1e5f &&
-                          fabsf(src.v[0].y) < 1e5f && fabsf(src.v[1].y) < 1e5f && fabsf(src.v[2].y) < 1e5f)) {
+            if (k < 3) {
                 continue;
             }
             a[0] = to_cv(&src.v[0]), a[1] = to_cv(&src.v[1]), a[2] = to_cv(&src.v[2]);
@@ -1071,7 +1077,6 @@ void rd_gx_present(void** xfbs, int nxfb) {
         tex_failed = 0;
     }
     clip_far_tris();
-    diag_frame();
     /* the frame's 1/w, so that depth can be spread over it */
     for (l = 0; l < RD_LISTS; l++) {
         const RD_TRI* t = rd_frame->tris[l];
