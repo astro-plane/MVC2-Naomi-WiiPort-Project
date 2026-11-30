@@ -662,6 +662,42 @@ static void draw_list_plain(int list) {
     }
 }
 
+
+/* diagnostic (remove when the Cyclops beam is sorted): triangles the draw skips for their numbers, not their state, and the
+   frame's largest translucent/opaque sprite quads, so that a beam with pieces missing can be told from one that is not sent */
+static void diag_frame(void) {
+    static unsigned lines;
+    int l, i, rej[4] = { 0, 0, 0, 0 }, shown = 0, big = 0;
+    if (lines > 160) {
+        return;
+    }
+    for (l = 0; l < RD_LISTS; l++) {
+        const RD_TRI* t = rd_frame->tris[l];
+        int n = rd_frame->ntris[l];
+        for (i = 0; i < n; i++) {
+            const RD_VTX *a = &t[i].v[0], *b = &t[i].v[1], *c = &t[i].v[2];
+            float x0 = fminf(a->x, fminf(b->x, c->x)), x1 = fmaxf(a->x, fmaxf(b->x, c->x));
+            float y0 = fminf(a->y, fminf(b->y, c->y)), y1 = fmaxf(a->y, fmaxf(b->y, c->y));
+            int why = !valid_z(a->z) || !valid_z(b->z) || !valid_z(c->z) ? 1 : !sane(a) || !sane(b) || !sane(c) ? 2 : 0;
+            if (x1 - x0 > 400.0f && y1 - y0 > 150.0f && l != RD_OPAQUE) {
+                big++;
+            }
+            if (why) {
+                rej[why]++;
+                if (shown < 3 && lines++ < 160) {
+                    shown++;
+                    host_log("diag: list %d tri %d dropped (%s): (%.0f,%.0f z %g) (%.0f,%.0f z %g) (%.0f,%.0f z %g) state %d", l, i,
+                             why == 1 ? "z" : "far", a->x, a->y, a->z, b->x, b->y, b->z, c->x, c->y, c->z, t[i].state);
+                }
+            }
+        }
+    }
+    if ((rej[1] || rej[2] || big > 6) && lines++ < 160) {
+        host_log("diag: frame has %d tris dropped for z, %d for range, %d big non-opaque (trans %d tris)", rej[1], rej[2], big,
+                 rd_frame->ntris[RD_TRANS]);
+    }
+}
+
 /* the translucent list, far to near by each triangle's mean 1/w, those at one depth in the order sent */
 static void draw_list_sorted(int list) {
     const RD_TRI* tris = rd_frame->tris[list];
@@ -914,6 +950,7 @@ void rd_gx_present(void** xfbs, int nxfb) {
         tex_flush_all();
         tex_failed = 0;
     }
+    diag_frame();
     /* the frame's 1/w, so that depth can be spread over it */
     for (l = 0; l < RD_LISTS; l++) {
         const RD_TRI* t = rd_frame->tris[l];
