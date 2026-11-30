@@ -668,10 +668,11 @@ static void read_input(void) {
         if (mode) {
             int pressed = (bits & JVS_B2) != 0;
             if (pressed && !held_was) {
-                wii_macro_fire = 12;
+                wii_macro_fire = 30;
                 host_log("macro: fire requested");
             }
             held_was = pressed;
+            bits &= ~(uint32_t)JVS_B2;      /* B is the hotkey alone: a heavy punch would start first and hold the check off */
             if (presented != last_frame) {
                 last_frame = presented;
                 if (wii_macro_fire > 0) wii_macro_fire--;

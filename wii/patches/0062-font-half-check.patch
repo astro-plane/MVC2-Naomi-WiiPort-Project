@@ -1,0 +1,31 @@
+--- a/ports/port/nl/nl_tex.c
++++ b/ports/port/nl/nl_tex.c
+@@ -694,6 +694,28 @@
+         fl.conv_ns += fl_now() - c0;
+         fl.tex_conv++;
+     }
++    {   /* MVC2 font check: a wide twiddled rectangle's two halves, as loaded and as unpacked */
++        static int told;
++        if (told < 4 && w == 2 * h && kind == KM_TWIDDLED_RECTANGLE) {
++            const uint8_t* q = thd->address;
++            const uint16_t* o = (const uint16_t*)t->tex.texels;
++            uint32_t s0 = 2166136261u, s1 = 2166136261u, l = 2166136261u, r = 2166136261u;
++            size_t k, half = (size_t)w * h;
++            int yy, xx;
++            told++;
++            for (k = 0; k < half; k++) s0 = (s0 ^ q[k]) * 16777619u, s1 = (s1 ^ q[half + k]) * 16777619u;
++            if (!wait && t->loaded && t->tex.texels != NULL) {
++                for (yy = 0; yy < h; yy++) {
++                    for (xx = 0; xx < h; xx++) {
++                        l = (l ^ o[yy * w + xx]) * 16777619u;
++                        r = (r ^ o[yy * w + h + xx]) * 16777619u;
++                    }
++                }
++            }
++            host_log("tex check %dx%d type %04X wait %d: source halves %08x %08x, texels halves %08x %08x (texels %p src %p)",
++                     w, h, thd->type, wait, s0, s1, l, r, t->tex.texels, thd->address);
++        }
++    }
+     keep_source(t, thd->address, bytes);
+     t->tex.serial = ++serials;
+     loaded_hash[t - nl_tex] = hash;
