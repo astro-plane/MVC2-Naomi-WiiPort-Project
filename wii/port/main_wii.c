@@ -247,7 +247,7 @@ static int snapshots_on(void) {
     if (on < 0) {
         const char* v = config_get("snapshots");
         on = v == NULL || strcmp(v, "off") != 0;      /* on unless mvc2.cfg says "snapshots = off"; the chord is MINUS+ZL+ZR */
-        printf("snapshots: %s (MINUS+ZL+ZR, or L+R+Z on a pad)\n", on ? "on" : "off");
+        printf("snapshots: %s (MINUS, or L+R+Z on a pad)\n", on ? "on" : "off");
     }
     return on;
 }            /* a snapshot asked for: the next frame saved by both renderers */
@@ -651,11 +651,10 @@ static void read_input(void) {
     last_wp = wp;
     {   /* the overlay: a chord, on its press */
         static int chord_was;
-        /* MINUS with ZL and ZR: ZL and ZR alone are both assists, called in every fight */
-        int chord = ((wp & (WPAD_CLASSIC_BUTTON_ZL | WPAD_CLASSIC_BUTTON_ZR | WPAD_CLASSIC_BUTTON_MINUS)) ==
-                     (WPAD_CLASSIC_BUTTON_ZL | WPAD_CLASSIC_BUTTON_ZR | WPAD_CLASSIC_BUTTON_MINUS)) ||
+        /* MINUS alone (Classic Controller) */
+        int chord = (wp & WPAD_CLASSIC_BUTTON_MINUS) != 0 ||
                     ((pad & (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_TRIGGER_Z)) == (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_TRIGGER_Z));
-        if (chord && !chord_was && snapshots_on()) snap_req = 1;     /* MINUS+ZL+ZR (Classic) or L+R+Z (pad): a snapshot (the overlay isn't drawn with GX) */
+        if (chord && !chord_was && snapshots_on()) snap_req = 1;     /* MINUS (Classic) or L+R+Z (pad): a snapshot (the overlay isn't drawn with GX) */
         chord_was = chord;
     }
     /* leaving: HOME, or L, R and START on the pad */
