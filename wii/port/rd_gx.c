@@ -781,7 +781,19 @@ static RD_VTX from_cv(const CV* c) {
     return o;
 }
 
-static void clip_far_tris(void) {
+static inline void zr_add(const RD_VTX* v, float* lo, float* hi) {
+    int k;
+    for (k = 0; k < 3; k++) {
+        float z = v[k].z;
+        if (valid_z(z)) {
+            *lo = z < *lo ? z : *lo;
+            *hi = z > *hi ? z : *hi;
+        }
+    }
+}
+
+/* cuts the far-thrown triangles to the screen and, in the same pass over the lists, takes the frame's 1/w range from what is left */
+static void clip_far_tris(float* zlo_out, float* zhi_out) {
     int l;
     for (l = 0; l < RD_LISTS; l++) {
         RD_TRI* t = rd_frame->tris[l];
@@ -794,6 +806,7 @@ static void clip_far_tris(void) {
             /* the common case first, cheaply: this runs over every triangle of every frame */
             if (fabsf(sp->v[0].x) < 1e5f && fabsf(sp->v[1].x) < 1e5f && fabsf(sp->v[2].x) < 1e5f && fabsf(sp->v[0].y) < 1e5f &&
                 fabsf(sp->v[1].y) < 1e5f && fabsf(sp->v[2].y) < 1e5f) {
+                zr_add(sp->v, zlo_out, zhi_out);
                 continue;
             }
             src = *sp;
@@ -804,6 +817,7 @@ static void clip_far_tris(void) {
                 }
             }
             if (k < 3) {
+                zr_add(src.v, zlo_out, zhi_out);
                 continue;
             }
             a[0] = to_cv(&src.v[0]), a[1] = to_cv(&src.v[1]), a[2] = to_cv(&src.v[2]);
@@ -828,6 +842,7 @@ static void clip_far_tris(void) {
                 d->v[0] = from_cv(&a[0]), d->v[1] = from_cv(&a[c + 1]), d->v[2] = from_cv(&a[c + 2]);
                 d->share = 0;
                 d->stays = 0;
+                zr_add(d->v, zlo_out, zhi_out);
             }
         }
         rd_frame->ntris[l] = total;
@@ -1220,9 +1235,13 @@ static void gx_retrace_cb(u32 count) {
     }
 }
 
+static unsigned long long pt_gxwait;     /* us the CPU stood waiting for the GPU at a frame's start: the GPU is the slower of the two when this is large */
+
 static void gx_wait(void) {
     if (gx_pending) {
+        unsigned long long t0 = gettime();
         GX_WaitDrawDone();
+        pt_gxwait += ticks_to_microsecs(gettime() - t0);
         gx_pending = 0;
     }
 }
@@ -1296,24 +1315,12 @@ void rd_gx_present(void** xfbs, int nxfb) {
         tex_failed = 0;
     }
     pt_mark(-1);
-    clip_far_tris();
+    clip_far_tris(&lo, &hi);
     pt_mark(0);
     diag_beam();
-    /* the frame's 1/w, so that depth can be spread over it */
+    /* the frame's 1/w, so that depth can be spread over it (lo and hi came with the clip) */
     for (l = 0; l < RD_LISTS; l++) {
-        const RD_TRI* t = rd_frame->tris[l];
-        int n = rd_frame->ntris[l];
-        for (i = 0; i < n; i++) {
-            int k;
-            for (k = 0; k < 3; k++) {
-                float z = t[i].v[k].z;
-                if (valid_z(z)) {
-                    lo = z < lo ? z : lo;
-                    hi = z > hi ? z : hi;
-                }
-            }
-        }
-        tris += (unsigned)n;
+        tris += (unsigned)rd_frame->ntris[l];
     }
     if (lo > hi) {
         lo = 0.5f, hi = 1.0f;
@@ -1382,9 +1389,9 @@ void rd_gx_present(void** xfbs, int nxfb) {
     pt_mark(3);
     pt_tris[0] += (unsigned)rd_frame->ntris[RD_OPAQUE], pt_tris[1] += (unsigned)rd_frame->ntris[RD_PUNCH], pt_tris[2] += (unsigned)rd_frame->ntris[RD_TRANS];
     if (++pt_n == 600) {
-        host_log("rd_gx time (us a frame): clip %llu, depth range+setup %llu, opaque+punch %llu, translucent %llu | tris a frame: opaque %llu punch %llu trans %llu",
-                 pt_sum[0] / 600, pt_sum[1] / 600, pt_sum[2] / 600, pt_sum[3] / 600, pt_tris[0] / 600, pt_tris[1] / 600, pt_tris[2] / 600);
-        memset(pt_sum, 0, sizeof pt_sum), memset(pt_tris, 0, sizeof pt_tris), pt_n = 0;
+        host_log("rd_gx time (us a frame): clip %llu, depth range+setup %llu, opaque+punch %llu, translucent %llu, waiting for the GPU %llu | tris a frame: opaque %llu punch %llu trans %llu",
+                 pt_sum[0] / 600, pt_sum[1] / 600, pt_sum[2] / 600, pt_sum[3] / 600, pt_gxwait / 600, pt_tris[0] / 600, pt_tris[1] / 600, pt_tris[2] / 600);
+        memset(pt_sum, 0, sizeof pt_sum), memset(pt_tris, 0, sizeof pt_tris), pt_n = 0, pt_gxwait = 0;
     }
 
     /* the copy clears the colour and depth: both must be writable */
