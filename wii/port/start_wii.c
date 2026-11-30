@@ -230,6 +230,7 @@ static void cfg_read(void) {
     }
 }
 
+int wii_set_tiles = 1;
 const char* config_get(const char* key) {
     int i;
     for (i = 0; i < cfg_n; i++) {
@@ -390,6 +391,11 @@ int start_game(void) {
         const char* q = config_get("quality");
         rd_quality(q != NULL ? q : "half fast");
         host_log("renderer quality: %s", q != NULL ? q : "half fast");
+    }
+    {   /* "settiles = off" in mvc2.cfg: small set sprites go the old way again (patch 0051) */
+        const char* st = config_get("settiles");
+        wii_set_tiles = !(st != NULL && (strcmp(st, "off") == 0 || strcmp(st, "0") == 0));
+        host_log("set sprites through tiles: %s", wii_set_tiles ? "on" : "off (mvc2.cfg)");
     }
     {   /* "holdtitle" (on unless "holdtitle = off" in mvc2.cfg): no attract cycle; the title waits for Start */
         const char* ht = config_get("holdtitle");

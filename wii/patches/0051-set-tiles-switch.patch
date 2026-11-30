@@ -1,0 +1,19 @@
+--- a/src/sprite.c	2026-11-29 22:34:02.494326894 -0700
++++ b/src/sprite.c	2026-11-29 22:34:02.786976939 -0700
+@@ -226,6 +226,7 @@
+ /****************************************************************/
+ #ifdef WII_BE
+ /* a loaded-set sprite the tile path can take: small cells, and few bytes (SPR_BUFF is 0x20000, and the model file follows it) */
++extern int wii_set_tiles ;
+ static int set_fits_tiles( PLAYER_WORK *w )
+ {
+ 	Uint16 *p ;
+@@ -260,7 +261,7 @@
+ 
+ 	if( w->spr_no == -1 ) return tile_cnt ;
+ #ifdef WII_BE
+-	if( ( w->spr_no & SPR_NO_SET ) && ( tile_cnt > 0x100 || !set_fits_tiles( w ) ) ){
++	if( ( w->spr_no & SPR_NO_SET ) && ( !wii_set_tiles || tile_cnt > 0x100 || !set_fits_tiles( w ) ) ){
+ 		w->tile_top = -1 ;
+ 		return tile_cnt ;
+ 	}
