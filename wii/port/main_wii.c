@@ -239,7 +239,17 @@ static void show_log_tail(int lines) {
 /* the log's last lines drawn over the picture (the SD log stops being written after the game's first big loads):
    libogc's own console font, 8x16, the top bit the left pixel; "overlay=off" in mvc2.cfg turns it off */
 extern const unsigned char console_font_8x16[] __attribute__((weak));
-static int snap_req, snap_save;            /* a snapshot asked for: the next frame saved by both renderers */
+static int snap_req, snap_save;
+extern const char* config_get(const char* key);
+/* snapshots write BMP files to the SD card (a stall of 0.3 s each) and were firing from a right-stick push in a fight: mvc2.cfg "snapshots = on" to use them */
+static int snapshots_on(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char* v = config_get("snapshots");
+        on = v != NULL && (strcmp(v, "on") == 0 || strcmp(v, "1") == 0);
+    }
+    return on;
+}            /* a snapshot asked for: the next frame saved by both renderers */
 static int overlay_on = 0;      /* ZL+ZR (Classic) or L+R+Z (GC pad) turns it on and off */
 
 
@@ -639,7 +649,7 @@ static void read_input(void) {
                 if (j->mag > 0.6f || dx > 8 || dx < -8 || dy > 8 || dy < -8) snap = 1;
             }
         }
-        if (snap && !snap_was) snap_req = 1;
+        if (snap && !snap_was && snapshots_on()) snap_req = 1;
         snap_was = snap;
     }
     last_pad = pad;
@@ -648,7 +658,7 @@ static void read_input(void) {
         static int chord_was;
         int chord = ((wp & (WPAD_CLASSIC_BUTTON_ZL | WPAD_CLASSIC_BUTTON_ZR)) == (WPAD_CLASSIC_BUTTON_ZL | WPAD_CLASSIC_BUTTON_ZR)) ||
                     ((pad & (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_TRIGGER_Z)) == (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_TRIGGER_Z));
-        if (chord && !chord_was) snap_req = 1;     /* ZL+ZR (Classic) or L+R+Z (pad): a snapshot (the overlay isn't drawn with GX) */
+        if (chord && !chord_was && snapshots_on()) snap_req = 1;     /* ZL+ZR (Classic) or L+R+Z (pad): a snapshot (the overlay isn't drawn with GX) */
         chord_was = chord;
     }
     /* leaving: HOME, or L, R and START on the pad */

@@ -278,3 +278,4 @@ sprites 4e-6 (cape), model triangles 0.5% (Recommend, hill/haze). Unverified.
 23-116 of 600 frames over budget, against 3.8 ms and 0-2 in the 02:40 log. draw_list_sorted now sorts by radix (3 passes of 11
 bits) and a counting sort by layer on buffers made once, instead of two qsorts and a malloc a frame. If still slow, next
 suspect: near-clipped stage triangles now drawn (were dropped before 6463cd6), GPU fill.
+2026-11-30 (Wii log 18:45): the 300-400 ms "draw" frames at 3101-3133 were four snapshots (snap01-04.bmp: the right stick pushed during Ruby Heart's hyper triggers snap_req, BMP writes to the SD card). Snapshots are now off unless mvc2.cfg has "snapshots = on". The far-hill colour flicker came back with the relative sort (0.5% of a far hill's tiny 1/w is nothing; the old fix merged by 5e-4 of the frame range): model triangles now merge within max(0.5% of depth, 5e-4 of the frame range); sprites stay 4e-6 relative. Unverified.

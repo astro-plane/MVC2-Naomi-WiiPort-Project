@@ -653,6 +653,7 @@ typedef struct {
 static SORT_KEY* sortbuf;
 #define SORT_TOL_SPR (4e-6f)    /* of a depth (1/w), between sprites: float noise only; a sprite's parts are ~1e-5 apart */
 #define SORT_TOL_OBJ (5e-3f)    /* between model triangles: a layer's depth varies across a tilted plane */
+#define SORT_STEP_OBJ (5e-4f)   /* and at least this much of the frame's depth range: a far hill and its haze are further apart than 0.5% of their tiny 1/w */
 
 /* a list in the order it was sent: a run at a time of triangles in one state */
 static void draw_list_plain(int list) {
@@ -932,9 +933,9 @@ static void draw_list_sorted(int list) {
         ngrp = 0;
         for (i = 0; i < n; i++) {
             int spr = is_sprite(&tris[ib[i]]);
-            float tol = (spr || anchor_spr) ? SORT_TOL_SPR : SORT_TOL_OBJ;
+            float step = (spr || anchor_spr) ? anchor * SORT_TOL_SPR : fmaxf(anchor * SORT_TOL_OBJ, zrange * SORT_STEP_OBJ);
             k.u = kb[ib[i]];
-            if (k.f > anchor * (1.0f + tol)) {
+            if (k.f > anchor + step) {
                 anchor = k.f;
                 anchor_spr = spr;
                 ngrp++;
