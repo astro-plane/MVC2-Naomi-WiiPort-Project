@@ -74,8 +74,8 @@ static void* mem2_alloc(size_t bytes) {
                 M2* r = (M2*)((uint8_t*)(b + 1) + n);
                 r->size = b->size - n - sizeof(M2);
                 r->pad[0] = 0x46524545;     /* "FREE" */
-                r->next = m2_free_list;
-                m2_free_list = r;
+                r->next = *best;            /* the list stays in address order: r takes b's place */
+                *best = r;
                 b->size = n;
             }
             return (void*)(b + 1);
@@ -125,8 +125,46 @@ void __wrap_free(void* p) {
             return;
         }
         b->pad[0] = 0x46524545;
-        b->next = m2_free_list;
-        m2_free_list = b;
+        {   /* into the list in address order, joined to the free blocks beside it, and given back to the arena when
+               it ends where the arena's free part starts: without that the blocks only get smaller, until a big
+               texture finds no room anywhere */
+            M2 *prev = NULL, *cur = m2_free_list;
+            while (cur != NULL && cur < b) {
+                prev = cur;
+                cur = cur->next;
+            }
+            b->next = cur;
+            if (prev != NULL) {
+                prev->next = b;
+            } else {
+                m2_free_list = b;
+            }
+            if (cur != NULL && (uint8_t*)(b + 1) + b->size == (uint8_t*)cur) {
+                b->size += sizeof(M2) + cur->size;
+                b->next = cur->next;
+            }
+            if (prev != NULL && (uint8_t*)(prev + 1) + prev->size == (uint8_t*)b) {
+                prev->size += sizeof(M2) + b->size;
+                prev->next = b->next;
+                b = prev;
+            }
+            if (b->next == NULL && (uintptr_t)((uint8_t*)(b + 1) + b->size) == (uintptr_t)SYS_GetArena2Lo()) {
+                M2 *p2 = NULL, *c2 = m2_free_list;
+                while (c2 != b) {
+                    p2 = c2;
+                    c2 = c2->next;
+                }
+                if (p2 != NULL) {
+                    p2->next = NULL;
+                } else {
+                    m2_free_list = NULL;
+                }
+                SYS_SetArena2Lo((void*)b);
+                if (m2_hi > (uintptr_t)b) {
+                    m2_hi = (uintptr_t)b;
+                }
+            }
+        }
         return;
     }
     __real_free(p);
