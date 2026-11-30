@@ -383,6 +383,7 @@ static void load_palette(int base, int n) {
    is drawn a few steps nearer than the opaque one under it, and the depth pre-pass a few steps farther than the
    layers drawn after it, so that only layers clearly behind a solid texel are hidden. */
 static int zmode;               /* 0 opaque, 1 nearer (punch-through, translucent), -1 farther (the pre-pass) */
+static float zlo, zrange;
 static float zbias_add;           /* zmode * zrange * ZBIAS, set with the state rather than worked out for every vertex */
 extern const char* config_get(const char* key);
 static float zbias_v = -1.0f;
@@ -560,7 +561,7 @@ static int apply_state(const RD_STATE* s, int list, int st) {
 }
 
 /* ---- drawing ---- */
-static float zlo, zrange;       /* the frame's 1/w from zlo, to zlo + zrange */
+/* zlo, zrange: the frame's 1/w from zlo, to zlo + zrange (declared above, before apply_state) */
 static int cur_proj = -1;
 static Mtx44 persp, ortho;
 
