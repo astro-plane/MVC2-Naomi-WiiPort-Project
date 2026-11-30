@@ -651,7 +651,7 @@ typedef struct {
 } SORT_KEY;
 
 static SORT_KEY* sortbuf;
-#define SORT_TOL (5e-3f)    /* of a depth (1/w) */
+#define SORT_TOL (4e-6f)    /* of a depth (1/w): float noise only; a sprite's parts are ~1e-5 apart */
 
 static int by_key(const void* a, const void* b) {
     const SORT_KEY *x = a, *y = b;
@@ -882,10 +882,11 @@ static void draw_list_sorted(int list) {
         sortbuf[i].key = (t->v[0].z + t->v[1].z + t->v[2].z) * (1.0f / 3.0f);
         sortbuf[i].idx = i;
     }
-    /* far to near, then each run of depths within SORT_TOL of the run's first is one layer, in the order sent: the game puts a
-       plate and its text, or a priority's sprites, a hair apart (0.001 on z each), and the PowerVR draws them as sent. Runs
-       and not fixed buckets, so that a pair never splits for lying either side of a bucket's edge. Priorities are 1% or
-       more apart. */
+    /* far to near, then each run of depths within SORT_TOL of the run's first is one layer, in the order sent. Each part of
+       a sprite is 0.001 farther on z than the one before (sprite.c), ~1e-5 of the depth at z ~100: those must sort by depth
+       (Magneto's cape behind him), so the tolerance only swallows float noise, where a plate and its text at one depth
+       ("Recommend!") would otherwise come out in either order. Runs, not fixed buckets, so such a pair never splits for
+       lying either side of a bucket's edge. */
     qsort(sortbuf, (size_t)n, sizeof *sortbuf, by_key);
     {
         float anchor = sortbuf[0].key, group = 0.0f;

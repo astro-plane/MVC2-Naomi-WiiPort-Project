@@ -265,3 +265,8 @@ switch between the music stream and a load cost a walk of up to ~36k FAT links. 
 taking the one nearest behind it (a test of 100 interleaved reads: 3 seeks), and 128 KB steps under the lock (was 64 KB).
 Untested on the Wii. Seen in the same log: frames that miss vsync are not disc (disc reads 0) but game ~5 + sound ~2.5 +
 draw ~10 ms, just over 16.7.
+
+2026-11-30: a5747a5's 0.5% runs brought Magneto's cape back over him: each part of a sprite is 0.001 farther on z than the one
+before (sprite.c spr.z += 0.001), ~1e-5 of the depth at z ~100, so 0.5% merged body and cape into sent order. "Recommend!"
+had only part of its text covered, so its plate and text are one depth apart by float noise. SORT_TOL is now 4e-6: noise
+merges, sprite parts sort by depth. Unverified.
