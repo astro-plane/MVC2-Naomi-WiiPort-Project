@@ -1,0 +1,33 @@
+--- a/src/s_pl07.c
++++ b/src/s_pl07.c
+@@ -3141,7 +3141,7 @@
+ 	catch_em_pos_set1( pl_w, em ) ;
+ 	dx = ( pl_w->pos.x - pos.x ) / 2.0f ;
+ 	dy = ( pl_w->pos.y - pos.y ) / 2.0f ;
+-	if( ( Uint32 )( dx + 1.0f ) > 2 || ( Uint32 )( dy + 1.0f ) > 2 ){
++	if( ( Uint32 )( Sint32 )( dx + 1.0f ) > 2 || ( Uint32 )( Sint32 )( dy + 1.0f ) > 2 ){
+ 		pl_w->pos.x = pos.x + dx ;
+ 		pl_w->pos.y = pos.y + dy ;
+ 		pl_w->cg_ctr = 8 ;
+--- a/src/s_pl39.c
++++ b/src/s_pl39.c
+@@ -3247,7 +3247,7 @@
+ 	catch_em_pos_set1( pl_w, em ) ;
+ 	dx = ( pl_w->pos.x - pos.x ) / 2.0f ;
+ 	dy = ( pl_w->pos.y - pos.y ) / 2.0f ;
+-	if( ( Uint32 )( dx + 1.0f ) > 2 || ( Uint32 )( dy + 1.0f ) > 2 ){
++	if( ( Uint32 )( Sint32 )( dx + 1.0f ) > 2 || ( Uint32 )( Sint32 )( dy + 1.0f ) > 2 ){
+ 		pl_w->pos.x = pos.x + dx ;
+ 		pl_w->pos.y = pos.y + dy ;
+ 		pl_w->cg_ctr = 8 ;
+--- a/src/s_pl1a.c
++++ b/src/s_pl1a.c
+@@ -435,7 +435,7 @@
+ 		x = pl_w->target_w->pos.x - pl_w->pos.x ;
+ 		if( !pl_w->pl_dir ) x = -x ;
+ 		x -= pl_w->scale.x * 160.0f ;
+-		if( ( Uint32 )x <= pl_w->scale.x * DOT_X( 128.0f ) && vs_sys_w->winner_id == pl_w->pl_no && !vs_sys_w->time_over ){
++		if( ( Uint32 )( Sint32 )x <= pl_w->scale.x * DOT_X( 128.0f ) && vs_sys_w->winner_id == pl_w->pl_no && !vs_sys_w->time_over ){
+ 			pl_w->pl_sp_type = pl1a_sp_throw ;
+ 		} else {
+ 			if( Sys->play_timer & 1 ) pl_w->pl_sp_type = pl1a_sp_win ;

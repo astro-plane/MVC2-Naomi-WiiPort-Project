@@ -193,6 +193,12 @@ Not yet verified.
   alpha tricks in s_pl08/s_pl12/s_pl19/pls14_02, Amingo's appear table.
 - 0061 STrPrint/STrPrint2: the board's stack-walking VA_START replaced by stdarg on PowerPC ("0P PAUSE" -> "1P").
 
+### Float to unsigned (0064)
+The SH-4 turns a float into an unsigned through a signed int, so a negative value wraps to a huge one; PowerPC gcc
+gives 0. Three range checks relied on the wrap: Wolverine's and Bone Wolverine's throw position snap
+(`( Uint32 )( dx + 1.0f ) > 2`, s_pl07/s_pl39) and Abyss 3's win check (s_pl1a). Now cast through Sint32.
+-Wfloat-conversion found no implicit ones.
+
 ### Audited and found fine
 Effect animations (EF_CG swaps), CPU tables (0025/0027), AI byte reads of tlocal (byte structs), model draw flags,
 ef_no, BCD score, VMU, sound RAM (SND_LD* helpers), dc_adx/dc_gd/dc_image (byte-built values), nl_obj, nl_tex texels
