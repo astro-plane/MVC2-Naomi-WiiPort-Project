@@ -454,6 +454,8 @@ static void xfb_row(int y, uint8_t* bgr, void* arg) {
 }
 
 /* the frame just drawn by GX, copied by the GPU itself (rd_gx_capture), saved as a BMP beside the log */
+extern int rd_gx_dump_trans(const char* path);
+extern void rd_gx_frame_done(void);
 static void snap_frame(void) {
     static int n;
     char path[64];
@@ -465,6 +467,11 @@ static void snap_frame(void) {
     n++;
     snprintf(path, sizeof path, WII_HOME "/snap%02d.bmp", n);
     snap_w = w;
+    {   /* the frame's translucent triangles and groups, for studying the sort offline (before the soft render below touches anything) */
+        char tp[64];
+        snprintf(tp, sizeof tp, WII_HOME "/trans%02d.bin", n);
+        if (!rd_gx_dump_trans(tp)) host_log("snapshot: %s could not be written", tp);
+    }
     bmp_write(path, w, h, soft_row, frame);
     host_log("snapshot %d: frame %u saved (snap%02d.bmp)", n, presented, n);
 }
@@ -513,6 +520,7 @@ void host_present(void) {
     t_draw = gettime();
     if (rd_discard) {
         rd_begin_frame();
+        rd_gx_frame_done();
         return;
     }
 #ifdef WII_GX
@@ -528,6 +536,7 @@ void host_present(void) {
             rd_gx_capture();
             snap_save = 1;
         }
+        rd_gx_frame_done();
     } else
 #endif
     {

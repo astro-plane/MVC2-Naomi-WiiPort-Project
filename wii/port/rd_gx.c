@@ -20,6 +20,7 @@
 #include <malloc.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -876,6 +877,88 @@ static void diag_beam(void) {
             lines++;
         }
     }
+}
+
+/* ---- model groups: where each translucent model group's triangles lie in the translucent list (nl_obj.c's draw, patch 0066) ---- */
+#define MAX_GROUPS 1024
+static int grp_start[MAX_GROUPS], grp_end[MAX_GROUPS], ngroups, grp_open = -1;
+
+void rd_gx_group(int on) {
+    int n = rd_frame->ntris[RD_TRANS];
+    if (on) {
+        if (ngroups > 0 && n < grp_end[ngroups - 1]) {
+            ngroups = 0;                    /* the list was emptied: a new frame */
+        }
+        grp_open = ngroups < MAX_GROUPS ? ngroups : -1;
+        if (grp_open >= 0) {
+            grp_start[grp_open] = n;
+        }
+    } else if (grp_open >= 0) {
+        grp_end[grp_open] = n;
+        if (n > grp_start[grp_open]) {
+            ngroups = grp_open + 1;
+        }
+        grp_open = -1;
+    }
+}
+
+/* the frame is over: its groups with it */
+void rd_gx_frame_done(void) {
+    ngroups = 0;
+    grp_open = -1;
+}
+
+/* a frame's translucent triangles, their states and groups, as a file to study the sort offline (big-endian):
+   "TRD1", ntris, nstates, ngroups; each state 24 bytes; each triangle state, group (65535: none), 3 x (x y z u v floats,
+   base and offset); each group's first and one past its last triangle */
+static void put32(uint8_t* o, uint32_t v) { o[0] = (uint8_t)(v >> 24), o[1] = (uint8_t)(v >> 16), o[2] = (uint8_t)(v >> 8), o[3] = (uint8_t)v; }
+static void putf(uint8_t* o, float f) { uint32_t v; memcpy(&v, &f, 4); put32(o, v); }
+
+int rd_gx_dump_trans(const char* path) {
+    FILE* f = fopen(path, "wb");
+    int n = rd_frame->ntris[RD_TRANS], i, g, k;
+    uint8_t b[88];
+    if (f == NULL) {
+        return 0;
+    }
+    memcpy(b, "TRD1", 4);
+    put32(b + 4, (uint32_t)n), put32(b + 8, (uint32_t)rd_frame->nstates), put32(b + 12, (uint32_t)ngroups);
+    fwrite(b, 1, 16, f);
+    for (i = 0; i < rd_frame->nstates; i++) {
+        const RD_STATE* s = &rd_frame->states[i];
+        memset(b, 0, 24);
+        b[0] = s->depth, b[1] = s->zwrite, b[2] = s->src, b[3] = s->dst, b[4] = s->shading, b[5] = s->use_alpha, b[6] = s->tex_alpha;
+        b[7] = s->cull, b[8] = s->flat, b[9] = s->origin, b[10] = s->bilinear, b[11] = s->offset;
+        if (s->tex != NULL) {
+            b[12] = (uint8_t)(s->tex->width >> 8), b[13] = (uint8_t)s->tex->width, b[14] = (uint8_t)(s->tex->height >> 8);
+            b[15] = (uint8_t)s->tex->height, b[16] = (uint8_t)s->tex->format;
+        }
+        b[18] = (uint8_t)(s->palette >> 8), b[19] = (uint8_t)s->palette;
+        fwrite(b, 1, 24, f);
+    }
+    for (i = 0; i < n; i++) {
+        const RD_TRI* t = &rd_frame->tris[RD_TRANS][i];
+        int grp = 65535;
+        for (g = 0; g < ngroups; g++) {
+            if (i >= grp_start[g] && i < grp_end[g]) {
+                grp = g;
+                break;
+            }
+        }
+        b[0] = (uint8_t)(t->state >> 8), b[1] = (uint8_t)t->state, b[2] = (uint8_t)(grp >> 8), b[3] = (uint8_t)grp;
+        for (k = 0; k < 3; k++) {
+            uint8_t* o = b + 4 + k * 28;
+            putf(o, t->v[k].x), putf(o + 4, t->v[k].y), putf(o + 8, t->v[k].z), putf(o + 12, t->v[k].u), putf(o + 16, t->v[k].v);
+            put32(o + 20, t->v[k].base), put32(o + 24, t->v[k].offset);
+        }
+        fwrite(b, 1, 88, f);
+    }
+    for (g = 0; g < ngroups; g++) {
+        put32(b, (uint32_t)grp_start[g]), put32(b + 4, (uint32_t)grp_end[g]);
+        fwrite(b, 1, 8, f);
+    }
+    fclose(f);
+    return 1;
 }
 
 /* the translucent list, far to near by each triangle's mean 1/w, those at one depth in the order sent */

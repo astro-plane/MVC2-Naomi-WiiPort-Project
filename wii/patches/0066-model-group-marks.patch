@@ -1,0 +1,33 @@
+--- a/ports/port/nl/nl_obj.c
++++ b/ports/port/nl/nl_obj.c
+@@ -18,6 +18,14 @@
+ #include "nl_port.h"
+ #include "prof.h"
+ 
++/* the Wii's renderer sorts translucent models by group: it is told where each model group's triangles start and end */
++#ifdef MVC2_WII
++extern void rd_gx_group(int on);
++#define GROUP_MARK(on) rd_gx_group(on)
++#else
++#define GROUP_MARK(on) ((void)0)
++#endif
++
+ typedef struct {
+     float x, y, z;
+ } NLV3;
+@@ -1097,6 +1105,7 @@
+         x = g.xf;
+         HOST_WRITTEN(HOST_W_MODELS, word(p + 76));
+         t0 = GROUP_NOW();
++        GROUP_MARK(1);
+         while (prim < end) {
+             uint32_t head = word(prim);
+             if ((int32_t)head <= 0) {
+@@ -1104,6 +1113,7 @@
+             }
+             prim = primitive(&g, &x, head, prim + 4);
+         }
++        GROUP_MARK(0);
+         GROUP_ADD(PZ_NLG_HERE, t0, GROUP_NOW());
+         p = end;
+     }
