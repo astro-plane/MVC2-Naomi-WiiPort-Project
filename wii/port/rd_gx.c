@@ -380,7 +380,10 @@ static void load_palette(int base, int n) {
    is drawn a few steps nearer than the opaque one under it, and the depth pre-pass a few steps farther than the
    layers drawn after it, so that only layers clearly behind a solid texel are hidden. */
 static int zmode;               /* 0 opaque, 1 nearer (punch-through, translucent), -1 farther (the pre-pass) */
-#define ZBIAS (2e-6f)           /* of the frame's depth range */
+extern const char* config_get(const char* key);
+static float zbias_v = -1.0f;
+/* of the frame's depth range; mvc2.cfg "zbias = 0" turns it off, to tell it from other causes */
+#define ZBIAS (zbias_v < 0.0f ? (zbias_v = config_get("zbias") ? (float)atof(config_get("zbias")) : 2e-6f) : zbias_v)
 static const u8 zfunc[8] = { GX_NEVER, GX_GREATER, GX_EQUAL, GX_GEQUAL, GX_LESS, GX_NEQUAL, GX_LEQUAL, GX_ALWAYS };
 /* RD_NEVER, RD_LESS ... RD_ALWAYS on 1/w, bigger nearer, against GX's depth, smaller nearer */
 
