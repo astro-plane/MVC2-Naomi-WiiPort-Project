@@ -231,6 +231,12 @@ either way. Second change: translucent and punch-through triangles are drawn ZBI
 nearer than opaque ones, the pre-pass the same amount farther than the layers after it (zmode in rd_gx.c). The same
 flicker is the suspect for a stage's hill (orange-haze overlay) changing between hazed, green and teal. Unverified.
 
+Third attempt (the bias left the left half of "Recommend!" hidden, hill still changing): the plate and its text are at
+one depth on the PowerVR and drawn in the order sent; rd_gx sorted by the exact mean 1/w, so float noise flipped
+triangles of the plate in front of the text, and any depth pre-pass (which lets the noise decide too) made it worse.
+Now the translucent sort key is the mean 1/w in steps of 5e-4 of the frame's range (same step = order sent), and the
+pre-pass is compiled out (#if 0). The bias stays. The hill is probably two layers (hill, haze) flipping the same way.
+
 ### Verified 2026-11-30 (later)
 Plasma balls work.
 

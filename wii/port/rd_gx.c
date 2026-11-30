@@ -639,6 +639,7 @@ typedef struct {
 } SORT_KEY;
 
 static SORT_KEY* sortbuf;
+#define SORT_STEP (5e-4f)
 
 static int by_key(const void* a, const void* b) {
     const SORT_KEY *x = a, *y = b;
@@ -671,7 +672,10 @@ static void draw_list_sorted(int list) {
     }
     for (i = 0; i < n; i++) {
         const RD_TRI* t = &tris[i];
-        sortbuf[i].key = (t->v[0].z + t->v[1].z + t->v[2].z) * (1.0f / 3.0f);
+        /* depths within SORT_STEP of the frame's range count as one: layers the game puts at the same depth (a plate and
+           its text) go in the order sent, as on the PowerVR, and not by the last bits of their float depths */
+        float mean = (t->v[0].z + t->v[1].z + t->v[2].z) * (1.0f / 3.0f);
+        sortbuf[i].key = zrange > 0.0f ? floorf(mean / (zrange * SORT_STEP)) : mean;
         sortbuf[i].idx = i;
     }
     qsort(sortbuf, (size_t)n, sizeof *sortbuf, by_key);
@@ -959,6 +963,7 @@ void rd_gx_present(void** xfbs, int nxfb) {
     draw_background();
     draw_list_plain(RD_OPAQUE);
     draw_list_plain(RD_PUNCH);
+#if 0   /* the pre-pass made layers at one depth come out by the last bits of their depth: off (see NOTES.md) */
     {   /* the translucent list's solid texels, depth only (see TRANS_PRE) */
         const RD_TRI* tris = rd_frame->tris[RD_TRANS];
         int n = rd_frame->ntris[RD_TRANS], i0 = 0;
@@ -976,6 +981,7 @@ void rd_gx_present(void** xfbs, int nxfb) {
         GX_SetColorUpdate(GX_TRUE);
         cur_list = cur_state = -1;
     }
+#endif
     draw_list_sorted(RD_TRANS);
 
     /* the copy clears the colour and depth: both must be writable */
