@@ -246,7 +246,8 @@ static int snapshots_on(void) {
     static int on = -1;
     if (on < 0) {
         const char* v = config_get("snapshots");
-        on = v != NULL && (strcmp(v, "on") == 0 || strcmp(v, "1") == 0);
+        on = v == NULL || strcmp(v, "off") != 0;      /* on unless mvc2.cfg says "snapshots = off"; the chord is MINUS+ZL+ZR */
+        printf("snapshots: %s (MINUS+ZL+ZR, or L+R+Z on a pad)\n", on ? "on" : "off");
     }
     return on;
 }            /* a snapshot asked for: the next frame saved by both renderers */
