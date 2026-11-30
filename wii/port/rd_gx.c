@@ -314,6 +314,8 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
 }
 
 /* src's texture in GX's form, made when it is new or its texels changed; NULL when it can't be had */
+static unsigned long long pt_conv, pt_nconv, pt_apply, pt_napply, pt_bytes;
+
 static TEX* tex_get(const RD_TEXTURE* src) {
     unsigned h = (unsigned)(((uintptr_t)src >> 4) % NBUCKET);
     TEX* t;
@@ -334,7 +336,17 @@ static TEX* tex_get(const RD_TEXTURE* src) {
     } else if (t->data != NULL && t->serial == src->serial && t->w == src->width && t->h == src->height) {
         return t;
     }
-    if (!tex_convert(t, src)) {
+    {
+        u64 c0 = gettime();
+        int ok = tex_convert(t, src);
+        pt_conv += gettime() - c0, pt_nconv++, pt_bytes += (unsigned long long)src->width * (unsigned long long)src->height;
+        if (!ok) {
+            tex_failed = 1;
+            t->data = NULL;
+            return NULL;
+        }
+    }
+    if (0) {
         tex_failed = 1;
         t->data = NULL;
         return NULL;
@@ -475,7 +487,14 @@ static int cur_list = -1, cur_state = -1, cur_ok;
 static unsigned ff_key = ~0u;       /* the fixed-function setup (TEV, depth, blend, alpha test) last sent: a new texture alone sends none of it */
 
 /* sets the GPU up for state index st of the list; 0 when its texture can't be had, so that its triangles are skipped */
+static int apply_state_(const RD_STATE* s, int list, int st);
 static int apply_state(const RD_STATE* s, int list, int st) {
+    u64 a0 = gettime();
+    int r = apply_state_(s, list, st);
+    pt_apply += gettime() - a0, pt_napply++;
+    return r;
+}
+static int apply_state_(const RD_STATE* s, int list, int st) {
     zmode = list == RD_OPAQUE ? 0 : list == TRANS_PRE ? -1 : 1;
     zbias_add = (float)zmode * zrange * ZBIAS;
     TEX* t = NULL;
@@ -1376,6 +1395,10 @@ void rd_gx_present(void** xfbs, int nxfb) {
                  (unsigned long long)ticks_to_microsecs(rd_order_ticks[0]) / 600, (unsigned long long)ticks_to_microsecs(rd_order_ticks[1]) / 600,
                  rd_order_groups / 600, (unsigned long long)ticks_to_microsecs(rd_order_ticks[2]) / 600);
         rd_order_ticks[0] = rd_order_ticks[1] = rd_order_ticks[2] = 0, rd_order_groups = 0;
+        host_log("rd_gx states (a frame): %llu applied in %llu us; %llu textures converted (%llu texels) in %llu us",
+                 pt_napply / 600, (unsigned long long)ticks_to_microsecs(pt_apply) / 600, pt_nconv / 600, pt_bytes / 600,
+                 (unsigned long long)ticks_to_microsecs(pt_conv) / 600);
+        pt_apply = pt_napply = pt_conv = pt_nconv = pt_bytes = 0;
         pt_sort = pt_cnt = pt_snd = 0;
         host_log("rd_gx time (us a frame): clip %llu, depth range+setup %llu, opaque+punch %llu, translucent %llu, waiting for the GPU %llu | tris a frame: opaque %llu punch %llu trans %llu",
                  pt_sum[0] / 600, pt_sum[1] / 600, pt_sum[2] / 600, pt_sum[3] / 600, pt_gxwait / 600, pt_tris[0] / 600, pt_tris[1] / 600, pt_tris[2] / 600);
