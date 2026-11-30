@@ -225,8 +225,18 @@ depth-only pre-pass of the translucent list (normal alpha blend only, texels wit
 solid texel fails the depth test in the sorted pass. Additive blends and soft edges unchanged. Not yet verified;
 costs a second submission of the translucent list.
 
+Result: the plate no longer covered the text, but the letters came out dotted (screenshot 2026-11-30): the text sits
+within a few depth steps of the plate, and the 24-bit depth (and the ortho vs perspective paths) decide those pixels
+either way. Second change: translucent and punch-through triangles are drawn ZBIAS (2e-6 of the frame's depth range)
+nearer than opaque ones, the pre-pass the same amount farther than the layers after it (zmode in rd_gx.c). The same
+flicker is the suspect for a stage's hill (orange-haze overlay) changing between hazed, green and teal. Unverified.
+
+### Verified 2026-11-30 (later)
+Plasma balls work.
+
 ### Still open
-- Plasma balls / beams / big effect cells (re-check after the cr7 fix).
+- Hill in an orange-sky stage with an arch: shows hazed, bright green, dark green or teal at different moments
+  (long-standing). Suspected depth fighting with its haze layer (see above); if it persists, look at the palette line.
 - Guile's stuck Sonic Hurricane: not re-tested since 0056.
 - Disc-read stalls, Cyclops beam, ranking screens drawn twice, rare sound spike, round-3 crash, fog in rd_gx,
   remove seek_test from start_wii.c.

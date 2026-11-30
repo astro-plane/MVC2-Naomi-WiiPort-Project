@@ -375,6 +375,12 @@ static void load_palette(int base, int n) {
    time, rd_gx a triangle at a time, so two parallel layers close together (the select screen's "Recommend!" and its
    plate) drew in the wrong order where their triangles' mean depths crossed */
 #define TRANS_PRE (RD_TRANS + 10)
+/* Depth is 24 bits, spread over the frame's 1/w, so layers that are coplanar on the Dreamcast (a haze over a hill, a
+   plate under its text) can come out either way, and flicker, once quantised. A translucent or punch-through layer
+   is drawn a few steps nearer than the opaque one under it, and the depth pre-pass a few steps farther than the
+   layers drawn after it, so that only layers clearly behind a solid texel are hidden. */
+static int zmode;               /* 0 opaque, 1 nearer (punch-through, translucent), -1 farther (the pre-pass) */
+#define ZBIAS (2e-6f)           /* of the frame's depth range */
 static const u8 zfunc[8] = { GX_NEVER, GX_GREATER, GX_EQUAL, GX_GEQUAL, GX_LESS, GX_NEQUAL, GX_LEQUAL, GX_ALWAYS };
 /* RD_NEVER, RD_LESS ... RD_ALWAYS on 1/w, bigger nearer, against GX's depth, smaller nearer */
 
@@ -461,6 +467,7 @@ static int cur_list = -1, cur_state = -1, cur_ok;
 
 /* sets the GPU up for state index st of the list; 0 when its texture can't be had, so that its triangles are skipped */
 static int apply_state(const RD_STATE* s, int list, int st) {
+    zmode = list == RD_OPAQUE ? 0 : list == TRANS_PRE ? -1 : 1;
     TEX* t = NULL;
     if (list == cur_list && st == cur_state) {
         return cur_ok;
@@ -572,10 +579,14 @@ static int tri_flat(const RD_TRI* t) {
 static inline void send(const RD_VTX* v, int flat_z, const RD_VTX* col, int ortho_mode) {
     float nx = (v->x - 320.0f) * (1.0f / 320.0f), ny = (240.0f - v->y) * (1.0f / 240.0f);
     uint32_t b = col->base, o = col->offset;
+    float vz = v->z + (float)zmode * zrange * ZBIAS;
+    if (!(vz > 1e-12f)) {
+        vz = v->z;
+    }
     if (ortho_mode) {
-        GX_Position3f32(nx, ny, zlo - v->z);
+        GX_Position3f32(nx, ny, zlo - vz);
     } else {
-        float w = 1.0f / v->z;
+        float w = 1.0f / vz;
         GX_Position3f32(nx * w, ny * w, -w);
     }
     (void)flat_z;
