@@ -41,6 +41,7 @@ static int inited;
 typedef struct TEX {
     const RD_TEXTURE* key;
     uint32_t serial;
+    uint32_t hash;      /* of the texels it was made from: a new serial with the same texels needs no new conversion */
     int w, h;
     int fmt;            /* a GX_TF_ */
     int pal;            /* 0, 4 or 8: the entries a TLUT loads */
@@ -314,7 +315,30 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
 }
 
 /* src's texture in GX's form, made when it is new or its texels changed; NULL when it can't be had */
-static unsigned long long pt_conv, pt_nconv, pt_apply, pt_napply, pt_bytes;
+static unsigned long long pt_conv, pt_nconv, pt_apply, pt_napply, pt_bytes, pt_same;
+
+/* a hash of the texels and mip levels: the game rewrites its sprite tiles every frame, mostly with what they held */
+static uint32_t tex_hash(const RD_TEXTURE* src) {
+    int bpp = src->format == RD_PAL4 || src->format == RD_PAL8 ? 1 : 2, k;
+    uint32_t h = 2166136261u ^ (uint32_t)src->format;
+    for (k = 0; k <= src->levels && k <= 10; k++) {
+        const uint8_t* p = (const uint8_t*)(k == 0 ? src->texels : src->mip[k]);
+        size_t n = (size_t)(src->width >> k) * (size_t)(src->height >> k) * (size_t)bpp, i;
+        if (p == NULL || n == 0) {
+            break;
+        }
+        for (i = 0; i + 4 <= n; i += 4) {
+            uint32_t w;
+            memcpy(&w, p + i, 4);
+            h = (h ^ w) * 16777619u;
+            h ^= h >> 15;
+        }
+        for (; i < n; i++) {
+            h = (h ^ p[i]) * 16777619u;
+        }
+    }
+    return h;
+}
 
 static TEX* tex_get(const RD_TEXTURE* src) {
     unsigned h = (unsigned)(((uintptr_t)src >> 4) % NBUCKET);
@@ -333,8 +357,16 @@ static TEX* tex_get(const RD_TEXTURE* src) {
         t->key = src;
         t->next = bucket[h];
         bucket[h] = t;
-    } else if (t->data != NULL && t->serial == src->serial && t->w == src->width && t->h == src->height) {
-        return t;
+    } else if (t->data != NULL && t->w == src->width && t->h == src->height) {
+        uint32_t hh;
+        if (t->serial == src->serial) {
+            return t;
+        }
+        if (src->texels != NULL && src->unpack == NULL && (hh = tex_hash(src)) == t->hash) {
+            t->serial = src->serial;        /* rewritten with the same texels */
+            pt_same++;
+            return t;
+        }
     }
     {
         u64 c0 = gettime();
@@ -352,6 +384,7 @@ static TEX* tex_get(const RD_TEXTURE* src) {
         return NULL;
     }
     t->serial = src->serial;
+    t->hash = src->texels != NULL && src->unpack == NULL ? tex_hash(src) : 0;
     return t;
 }
 
@@ -1395,10 +1428,10 @@ void rd_gx_present(void** xfbs, int nxfb) {
                  (unsigned long long)ticks_to_microsecs(rd_order_ticks[0]) / 600, (unsigned long long)ticks_to_microsecs(rd_order_ticks[1]) / 600,
                  rd_order_groups / 600, (unsigned long long)ticks_to_microsecs(rd_order_ticks[2]) / 600);
         rd_order_ticks[0] = rd_order_ticks[1] = rd_order_ticks[2] = 0, rd_order_groups = 0;
-        host_log("rd_gx states (a frame): %llu applied in %llu us; %llu textures converted (%llu texels) in %llu us",
+        host_log("rd_gx states (a frame): %llu applied in %llu us; %llu textures converted (%llu texels) in %llu us, %llu rewritten unchanged (skipped)",
                  pt_napply / 600, (unsigned long long)ticks_to_microsecs(pt_apply) / 600, pt_nconv / 600, pt_bytes / 600,
-                 (unsigned long long)ticks_to_microsecs(pt_conv) / 600);
-        pt_apply = pt_napply = pt_conv = pt_nconv = pt_bytes = 0;
+                 (unsigned long long)ticks_to_microsecs(pt_conv) / 600, pt_same / 600);
+        pt_apply = pt_napply = pt_conv = pt_nconv = pt_bytes = pt_same = 0;
         pt_sort = pt_cnt = pt_snd = 0;
         host_log("rd_gx time (us a frame): clip %llu, depth range+setup %llu, opaque+punch %llu, translucent %llu, waiting for the GPU %llu | tris a frame: opaque %llu punch %llu trans %llu",
                  pt_sum[0] / 600, pt_sum[1] / 600, pt_sum[2] / 600, pt_sum[3] / 600, pt_gxwait / 600, pt_tris[0] / 600, pt_tris[1] / 600, pt_tris[2] / 600);
