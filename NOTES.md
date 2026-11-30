@@ -206,9 +206,12 @@ and palettes, sprite-set buffers (built natively).
 
 ### Diagnostics added (remove when done)
 0050 stuck line, 0052 cgraw, 0054 anim walk (whole animation of a stuck player), 0059 thd header log,
-0062 font half check (tex check), 0063 twiddle table self-check, 0047 debug tile tints (still in).
+0062 font half check (tex check), 0063 twiddle table self-check. 0047 debug tile tints removed 2026-11-30.
 Macro (`macro = hurricane` in mvc2.cfg, patch 0055 + main_wii.c): B fires Guile's Sonic Hurricane directly for
 the human-controlled Guile with a bar; B no longer punches while it's on. Not yet seen working.
+
+### Verified 2026-11-30 (build before the cr7 fix)
+Toxic Blast (Cable) works; menus readable; Ryu's specials fixed; Ruby Heart's bugs gone.
 
 ### Still open
 - Plasma balls / beams / big effect cells (re-check after the cr7 fix).
