@@ -383,6 +383,7 @@ static void load_palette(int base, int n) {
    is drawn a few steps nearer than the opaque one under it, and the depth pre-pass a few steps farther than the
    layers drawn after it, so that only layers clearly behind a solid texel are hidden. */
 static int zmode;               /* 0 opaque, 1 nearer (punch-through, translucent), -1 farther (the pre-pass) */
+static float zbias_add;           /* zmode * zrange * ZBIAS, set with the state rather than worked out for every vertex */
 extern const char* config_get(const char* key);
 static float zbias_v = -1.0f;
 /* of the frame's depth range; mvc2.cfg "zbias = 0" turns it off, to tell it from other causes */
@@ -475,6 +476,7 @@ static unsigned ff_key = ~0u;       /* the fixed-function setup (TEV, depth, ble
 /* sets the GPU up for state index st of the list; 0 when its texture can't be had, so that its triangles are skipped */
 static int apply_state(const RD_STATE* s, int list, int st) {
     zmode = list == RD_OPAQUE ? 0 : list == TRANS_PRE ? -1 : 1;
+    zbias_add = (float)zmode * zrange * ZBIAS;
     TEX* t = NULL;
     if (list == cur_list && st == cur_state) {
         return cur_ok;
@@ -601,10 +603,11 @@ static int tri_flat(const RD_TRI* t) {
     return t->v[0].z == t->v[1].z && t->v[1].z == t->v[2].z;
 }
 
+
 static inline void send(const RD_VTX* v, int flat_z, const RD_VTX* col, int ortho_mode) {
     float nx = (v->x - 320.0f) * (1.0f / 320.0f), ny = (240.0f - v->y) * (1.0f / 240.0f);
     uint32_t b = col->base, o = col->offset;
-    float vz = v->z + (float)zmode * zrange * ZBIAS;
+    float vz = v->z + zbias_add;
     if (!(vz > 1e-12f)) {
         vz = v->z;
     }
@@ -615,12 +618,14 @@ static inline void send(const RD_VTX* v, int flat_z, const RD_VTX* col, int orth
         GX_Position3f32(nx * w, ny * w, -w);
     }
     (void)flat_z;
-    GX_Color4u8((u8)(b >> 16), (u8)(b >> 8), (u8)b, (u8)(b >> 24));
-    GX_Color4u8((u8)(o >> 16), (u8)(o >> 8), (u8)o, (u8)(o >> 24));
+    GX_Color1u32((b << 8) | (b >> 24));        /* ARGB to the GPU's RGBA */
+    GX_Color1u32((o << 8) | (o >> 24));
     GX_TexCoord2f32(v->u, v->v);
 }
 
 /* the triangles tri[idx[i0..i1)] (all of one state), in order, a run at a time of those that go the same way */
+static uint8_t ok_cache[RD_MAX_TRIS];       /* tri_ok of each triangle of the run being drawn: worked out once, not for the count and again for the vertices */
+
 static void draw_run(const RD_STATE* s, const RD_TRI* tris, const int* idx, int i0, int i1) {
     int i = i0;
     while (i < i1) {
@@ -634,22 +639,26 @@ static void draw_run(const RD_STATE* s, const RD_TRI* tris, const int* idx, int 
         /* the run of triangles after it that are drawn and go the same way */
         while (j < i1 && n < 20000) {
             const RD_TRI* u = &tris[idx ? idx[j] : j];
-            if (tri_ok(s, u)) {
+            int ok = tri_ok(s, u);
+            if (ok) {
                 if (tri_flat(u) != mode) {
                     break;
                 }
                 n++;
             }
+            ok_cache[j - i0] = (uint8_t)ok;
             j++;
         }
         set_proj(mode);
         GX_Begin(GX_TRIANGLES, GX_VTXFMT0, (u16)(3 * n));
         for (; i < j; i++) {
-            const RD_TRI* u = &tris[idx ? idx[i] : i];
-            const RD_VTX* col0 = s->flat ? &u->v[2] : NULL;
-            if (!tri_ok(s, u)) {
+            const RD_TRI* u;
+            const RD_VTX* col0;
+            if (!ok_cache[i - i0]) {
                 continue;
             }
+            u = &tris[idx ? idx[i] : i];
+            col0 = s->flat ? &u->v[2] : NULL;
             send(&u->v[0], mode, col0 ? col0 : &u->v[0], mode);
             send(&u->v[1], mode, col0 ? col0 : &u->v[1], mode);
             send(&u->v[2], mode, col0 ? col0 : &u->v[2], mode);
