@@ -1,0 +1,36 @@
+diff --git a/ports/port/nl/nl_sprite.c b/ports/port/nl/nl_sprite.c
+index f8fd52b..19b003f 100644
+--- a/ports/port/nl/nl_sprite.c
++++ b/ports/port/nl/nl_sprite.c
+@@ -8,6 +8,10 @@
+ #include "nl_port.h"
+ #include "prof.h"
+ 
++#ifdef MVC2_WII
++extern void host_log(const char* fmt, ...);
++#endif
++
+ typedef struct {
+     int32_t sprno;
+     float x, y, z;
+@@ -139,6 +143,20 @@ static int spr_put(const NLsprarg* a) {
+ 
+     hw = t->tex.width * a->zm_x * 0.5f;
+     hh = t->tex.height * a->zm_y * 0.5f;
++#ifdef MVC2_WII
++    {
++        /* a sprite drawn as a sliver (under 3 px one way, over 12 the other): its numbers, to find what makes the thin
++           lines through the characters */
++        static unsigned told;
++        float w2 = hw * 2.0f * (screen_x < 0 ? -screen_x : screen_x), h2 = hh * 2.0f * (screen_y < 0 ? -screen_y : screen_y);
++        w2 = w2 < 0 ? -w2 : w2, h2 = h2 < 0 ? -h2 : h2;
++        if (((w2 < 3.0f && h2 > 12.0f) || (h2 < 3.0f && w2 > 12.0f)) && told++ < 60) {
++            host_log("sliver sprite: sprno %d tex %dx%d fmt %d zm %.3f,%.3f uv %.3f,%.3f-%.3f,%.3f attr %08x at %.1f,%.1f on screen %.1fx%.1f",
++                     (int)a->sprno, t->tex.width, t->tex.height, t->tex.format, a->zm_x, a->zm_y, a->u0, a->v0, a->u1, a->v1,
++                     (unsigned)a->attr, a->x, a->y, w2, h2);
++        }
++    }
++#endif
+     if (a->attr & NLSPR_DISP_MASK) {
+         ah = (float)(a->attr & 3);
+         av = (float)(a->attr >> 2 & 3);
