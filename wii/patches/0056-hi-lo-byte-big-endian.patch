@@ -1,0 +1,17 @@
+--- a/include/player.h
++++ b/include/player.h
+@@ -54,8 +54,14 @@
+ #define DOT_Y( n )	( ( n ) * 2.142857f )
+ 
+ /* one byte of a 16-bit field, read on its own */
++#ifdef WII_BE
++/* a big-endian host keeps a 16-bit value's high byte first */
++#define HI_BYTE( w )	( ( (Sint8 *)&( w ) )[0] )
++#define LO_BYTE( w )	( ( (Sint8 *)&( w ) )[1] )
++#else
+ #define HI_BYTE( w )	( ( (Sint8 *)&( w ) )[1] )
+ #define LO_BYTE( w )	( ( (Sint8 *)&( w ) )[0] )
++#endif
+ 
+ /* the switches of one side (sw_work), or of the cabinet */
+ typedef struct SW_WORK {
