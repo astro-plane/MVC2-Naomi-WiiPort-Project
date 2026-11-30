@@ -19,7 +19,7 @@
 #define HBC_STUBMAGIC_ADDR 0x80001804
 #define HBC_STUBMAGIC_SIZE 8
 
-extern void __exception_closeall();
+extern void __exception_closeall() __attribute__((weak));  /* newer libogc has none */
 typedef void (*entrypoint) (void);
 
 static struct {
@@ -233,7 +233,7 @@ int main(int argc, char *argv[]) {
 	SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
 	u32 level;
 	_CPU_ISR_Disable(level);
-	__exception_closeall();
+	if (__exception_closeall) __exception_closeall();
 	exe_entrypoint();
 	_CPU_ISR_Restore(level);
 
