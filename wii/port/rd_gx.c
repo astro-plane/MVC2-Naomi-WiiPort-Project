@@ -49,7 +49,7 @@ typedef struct TEX {
 } TEX;
 
 #define NBUCKET 512
-#define TEX_BUDGET (12u * 1024 * 1024)
+#define TEX_BUDGET (8u * 1024 * 1024)   /* the most seen in use is about 7 MB; when full the pool empties and refills */
 extern void* host_mem2_alloc(size_t bytes);
 /* textures live in one pool taken once at start, so a full heap can't starve them; a flush resets it whole */
 static uint8_t* tex_pool;

@@ -213,6 +213,11 @@ the human-controlled Guile with a bar; B no longer punches while it's on. Not ye
 ### Verified 2026-11-30 (build before the cr7 fix)
 Toxic Blast (Cable) works; menus readable; Ryu's specials fixed; Ruby Heart's bugs gone.
 
+### Memory after a match (2026-11-30)
+Mode menu labels drawn as flat bars after quitting a match: "textures: no memory" even for 128-byte textures; MEM2
+went from 29 MB at boot to 3 KB. host_try_malloc now falls back to MEM2 for any size (was 4096 up only), and the GX
+texture pool is 8 MB (was 12; about 7 MB is the most seen in use). Not yet verified.
+
 ### Still open
 - Plasma balls / beams / big effect cells (re-check after the cr7 fix).
 - Guile's stuck Sonic Hurricane: not re-tested since 0056.

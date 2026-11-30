@@ -172,8 +172,15 @@ void __wrap_free(void* p) {
 
 void* host_try_malloc(size_t bytes) {
     void* p = malloc(bytes);
-    if (p == NULL && bytes >= 4096) {
+    if (p == NULL) {
+        /* any size: after a match the libc heap was full and small textures (128 bytes up) went undrawn */
         p = mem2_alloc(bytes);
+    }
+    if (p == NULL) {
+        static unsigned told;
+        if (told++ < 8) {
+            host_log("host_try_malloc: no room anywhere for %u bytes", (unsigned)bytes);
+        }
     }
     return p;
 }
