@@ -1,0 +1,45 @@
+--- a/src/sys_trans.c
++++ b/src/sys_trans.c
+@@ -6,14 +6,26 @@
+ #define STR_MAX		128	/* lines of text */
+ #define STR2_MAX	16
+ 
++#ifdef WII_BE
++/* PowerPC passes the arguments in registers, not on the stack the board's VA_START reads: the compiler's own */
++#include <stdarg.h>
++#include <stdio.h>
++#undef VA_START
++#define VA_START( ap, last )	va_start( ap, last )
++#define VA_END( ap )	va_end( ap )
++#else
+ /* the C library's */
+ typedef char *va_list ;
+ extern int vsprintf( char *s, const char *fmt, va_list ap ) ;
++#define VA_END( ap )
++#endif
+ 
+ /* the arguments after last, kept on the stack and four-byte aligned */
++#ifndef WII_BE
+ #define VA_START( ap, last )	( ( ap ) = ( Uint32 )( ( char * )&( last ) + sizeof( last ) ) % 4u \
+ 	? ( char * )&( last ) + sizeof( last ) + ( 4u - sizeof( last ) % 4u ) \
+ 	: ( char * )&( last ) + sizeof( last ) )
++#endif
+ 
+ static int trans_cnt ;
+ static int str_cnt ;
+@@ -54,6 +66,7 @@
+ 	mes->type = col ;
+ 	s = mes->str ;
+ 	s += vsprintf( mes->str, fmt, ap ) ;
++	VA_END( ap ) ;
+ 	*s = 0 ;
+ 	str_cnt ++ ;
+ }
+@@ -116,6 +129,7 @@
+ 	mes->type = col ;
+ 	s = mes->str ;
+ 	s += vsprintf( mes->str, fmt, ap ) ;
++	VA_END( ap ) ;
+ 	*s = 0 ;
+ 	str2_cnt ++ ;
+ }
