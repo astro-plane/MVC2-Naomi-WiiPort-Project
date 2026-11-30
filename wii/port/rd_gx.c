@@ -550,7 +550,7 @@ static int valid_z(float z) {
 }
 
 static int sane(const RD_VTX* v) {
-    return fabsf(v->x) < 1e5f && fabsf(v->y) < 1e5f && fabsf(v->u) < 1e5f && fabsf(v->v) < 1e5f;
+    return fabsf(v->x) < 1e7f && fabsf(v->y) < 1e7f && fabsf(v->u) < 1e7f && fabsf(v->v) < 1e7f;
 }
 
 /* a triangle the soft renderer would draw: some area, in front of the eye, not culled by its state */
