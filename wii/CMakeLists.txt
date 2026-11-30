@@ -58,6 +58,8 @@ set(GAME_OPTIONS -std=gnu89 -fwrapv -fno-strict-aliasing -w -O2 -fno-delete-null
     -include ${PORT}/include/port_prefix.h -fno-zero-initialized-in-bss ${COMMON})
 if(NOT WII_CLANG_CHECK)
     list(APPEND GAME_OPTIONS -fno-toplevel-reorder)
+    # the watchdog in main_wii.c reads the game's call chain when a frame never ends
+    list(APPEND GAME_OPTIONS -finstrument-functions)
     # each divw/divwu by 0 gives 0 (wii/port/divzero_as.py runs as gcc's assembler)
     execute_process(COMMAND ${CMAKE_C_COMPILER} -print-prog-name=as OUTPUT_VARIABLE WII_AS OUTPUT_STRIP_TRAILING_WHITESPACE)
     file(WRITE ${CMAKE_BINARY_DIR}/wii_as/as

@@ -158,10 +158,44 @@ void host_log(const char* fmt, ...) {
     }
 }
 
+/* the game's call chain, kept by -finstrument-functions, for the watchdog */
+static void* wd_stack[64];
+static volatile int wd_depth;
+static volatile unsigned loop_count;
+void __cyg_profile_func_enter(void* fn, void* cs) __attribute__((no_instrument_function));
+void __cyg_profile_func_exit(void* fn, void* cs) __attribute__((no_instrument_function));
+void __cyg_profile_func_enter(void* fn, void* cs) {
+    int d = wd_depth;
+    if (d >= 0 && d < 64) {
+        wd_stack[d] = fn;
+    }
+    wd_depth = d + 1;
+}
+void __cyg_profile_func_exit(void* fn, void* cs) {
+    wd_depth--;
+}
+
 static void* log_main(void* arg) {
+    unsigned last = 0, same = 0, told = 0;
     (void)arg;
     for (;;) {
         usleep(500000);
+        if (loop_count > 0 && loop_count == last) {
+            if (++same >= 4 && !told) {
+                int i, d = wd_depth, n = d < 64 ? d : 64;
+                char b[700];
+                int o = snprintf(b, sizeof b, "WATCHDOG: frame %u never ended, call depth %d:", loop_count, d);
+                for (i = 0; i < n && o < (int)sizeof b - 12; i++) {
+                    o += snprintf(b + o, sizeof b - o, " %p", wd_stack[i]);
+                }
+                host_log("%s", b);
+                told = 1;
+            }
+        } else {
+            same = 0;
+            told = 0;
+        }
+        last = loop_count;
         host_log_flush();
     }
     return NULL;
@@ -205,7 +239,7 @@ static void show_log_tail(int lines) {
 extern const unsigned char console_font_8x16[] __attribute__((weak));
 static int snap_req, snap_save;            /* a snapshot asked for: the next frame saved by both renderers */
 static int overlay_on = 0;      /* ZL+ZR (Classic) or L+R+Z (GC pad) turns it on and off */
-static unsigned loop_count;
+
 
 static void draw_text(uint32_t* f, int row, const char* t, size_t n) {
     size_t i;
