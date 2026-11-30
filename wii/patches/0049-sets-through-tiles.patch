@@ -1,13 +1,42 @@
-diff --git a/src/sprite.c b/src/sprite.c
-index 6a99491..59423cf 100644
---- a/src/sprite.c
-+++ b/src/sprite.c
-@@ -224,7 +224,14 @@ int sprite_tex_set( PLAYER_WORK *w )
+--- a/src/sprite.c	2026-11-29 19:13:39.647153144 -0700
++++ b/src/sprite.c	2026-11-29 19:14:07.652750583 -0700
+@@ -224,6 +224,30 @@
+ /*			this frame's textures, cut into tiles; returns		*/
+ /*			the tiles used so far, or -1 when they run out		*/
+ /****************************************************************/
++#ifdef WII_BE
++/* a loaded-set sprite the tile path can take: small cells, and few bytes (SPR_BUFF is 0x20000, and the model file follows it) */
++static int set_fits_tiles( PLAYER_WORK *w )
++{
++	Uint16 *p ;
++	Uint8 *cell ;
++	Uint32 total = 0 ;
++	int cnt, i, cw, ch ;
++
++	p = ( Uint16 * )( w->spr_adrs + LEW32( ( ( Sint32 * )w->spr_adrs )[w->spr_no & SPR_NO_MASK] ) ) ;
++	cnt = LEW16( *p ) ;
++	p ++ ;
++	for( i = 0 ; i < cnt ; i ++, p += 4 ){
++		cell = w->cell_adrs + LEW32( ( ( Sint32 * )w->cell_adrs )[PART( p )->no] ) ;
++		cw = cell[2] << 3 ;
++		ch = cell[3] << 3 ;
++		if( cw <= 0 || ch <= 0 || cw > 128 || ch > 128 ) return 0 ;
++		total += cw * ch >> 1 ;
++		if( total > 0x10000 ) return 0 ;
++	}
++	return 1 ;
++}
++#endif
++
+ int sprite_tex_set( PLAYER_WORK *w )
+ {
+ 	Uint16 *p ;
+@@ -235,7 +259,14 @@
  	int bytes, tile_size, nx, ny, tex, col, cnt, n, i, j ;
  
  	if( w->spr_no == -1 ) return tile_cnt ;
 +#ifdef WII_BE
-+	if( ( w->spr_no & SPR_NO_SET ) && tile_cnt > 0x100 ){
++	if( ( w->spr_no & SPR_NO_SET ) && ( tile_cnt > 0x100 || !set_fits_tiles( w ) ) ){
 +		w->tile_top = -1 ;
 +		return tile_cnt ;
 +	}
@@ -17,7 +46,17 @@ index 6a99491..59423cf 100644
  	w->tile_top = tile_cnt ;
  	dst = SPR_BUFF ;
  	cache_inv( dst, 0x20000 ) ;
-@@ -786,8 +793,13 @@ int sprite_disp( PLAYER_WORK *w )
+@@ -273,6 +304,9 @@
+ 			cw = 8 ; ch = 8 ; size = 32 ;
+ 		}
+ #endif
++#ifdef WII_BE
++		if( ( Uint32 )( dst - SPR_BUFF ) + size > 0x20000 ) return -1 ;
++#endif
+ 		lz_unpack( ( Sint8 * )cell, size, dst ) ;
+ 		if( cw <= ch ){
+ 			nx = 1 ;
+@@ -864,8 +898,13 @@
  	int n ;
  
  	if( w->spr_no == -1 ) return 0 ;
