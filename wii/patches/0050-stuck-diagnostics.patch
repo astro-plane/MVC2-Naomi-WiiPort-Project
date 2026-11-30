@@ -1,0 +1,12 @@
+--- a/src/s_play.c	2026-11-29 19:28:39.659114423 -0700
++++ b/src/s_play.c	2026-11-29 19:28:39.710474968 -0700
+@@ -347,6 +347,9 @@
+ 					host_log( "  p2 cpu %d act %d r %d/%d cpur %d x %d | cpu0 %d | pause %d menu %d | obj_dm00 %p obj61 %p play_mode %d",
+ 						b->cpu_flag, b->act_st, b->routine_0, b->routine_1, b->cpu_routine_1, ( int )b->pos.x, a->cpu_flag,
+ 						pause_work.pause_flag, training_work.menu_on, obj_dm00, obj_dm00 ? obj_dm00->obj[61] : 0, Sys->play_mode ) ;
++				host_log( "  stuck: p1 r2 %d r3 %d nml %d cgtype %d endfl %x hit %d catch %d/%d dm %d | p2 r2 %d r3 %d catch %d/%d dm %d hs %d",
++					a->routine_2, a->routine_3, a->nml_no, a->cg_type, a->cg_end_flag & 255, a->hit_flag, a->catch_type, a->catch_w ? a->catch_w->act_st : -1, a->dm_flag,
++					b->routine_2, b->routine_3, b->catch_type, b->catch_w ? b->catch_w->act_st : -1, b->dm_flag, b->hit_stop ) ;
+ 				if( obj_dm00 ) host_log( "  dm00 cnt %d obj %p thd %p | o0 %p o1 %p o2 %p o60 %p o61 %p o70 %p",
+ 					obj_dm00->cnt, obj_dm00->obj, obj_dm00->thd, obj_dm00->obj[0], obj_dm00->obj[1], obj_dm00->obj[2], obj_dm00->obj[60], obj_dm00->obj[61], obj_dm00->obj[70] ) ;
+ 				host_log( "  ai p2: lvl %d row %d plv %d cmd %d old %d r2 %d tmr %d wait %d | sc no %d ofs %d cnt %d adrs %p | rnd %d ev %d lock %d ex %d",
