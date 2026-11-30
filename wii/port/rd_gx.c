@@ -16,6 +16,7 @@
  */
 
 #include <gccore.h>
+#include <ogc/lwp_watchdog.h>
 #include <malloc.h>
 #include <math.h>
 #include <stdint.h>
@@ -1149,6 +1150,19 @@ void rd_gx_stop(void* xfb) {
     gx_shown = xfb;
 }
 
+/* where a frame's drawing time goes: averages over 600 frames, logged as "rd_gx time" */
+static unsigned long long pt_sum[6];
+static unsigned long long pt_tris[3];
+static int pt_n;
+static unsigned long long pt_last;
+static void pt_mark(int slot) {
+    unsigned long long now = ticks_to_microsecs(gettime());
+    if (slot >= 0) {
+        pt_sum[slot] += now - pt_last;
+    }
+    pt_last = now;
+}
+
 void rd_gx_present(void** xfbs, int nxfb) {
     void* xfb = NULL;
     int l, i;
@@ -1181,7 +1195,9 @@ void rd_gx_present(void** xfbs, int nxfb) {
         tex_flush_all();
         tex_failed = 0;
     }
+    pt_mark(-1);
     clip_far_tris();
+    pt_mark(0);
     diag_beam();
     /* the frame's 1/w, so that depth can be spread over it */
     for (l = 0; l < RD_LISTS; l++) {
@@ -1236,9 +1252,11 @@ void rd_gx_present(void** xfbs, int nxfb) {
     GX_SetCullMode(GX_CULL_NONE);
     GX_SetColorUpdate(GX_TRUE);
     GX_SetAlphaUpdate(GX_FALSE);
+    pt_mark(1);
     draw_background();
     draw_list_plain(RD_OPAQUE);
     draw_list_plain(RD_PUNCH);
+    pt_mark(2);
 #if 0   /* the pre-pass made layers at one depth come out by the last bits of their depth: off (see NOTES.md) */
     {   /* the translucent list's solid texels, depth only (see TRANS_PRE) */
         const RD_TRI* tris = rd_frame->tris[RD_TRANS];
@@ -1259,6 +1277,13 @@ void rd_gx_present(void** xfbs, int nxfb) {
     }
 #endif
     draw_list_sorted(RD_TRANS);
+    pt_mark(3);
+    pt_tris[0] += (unsigned)rd_frame->ntris[RD_OPAQUE], pt_tris[1] += (unsigned)rd_frame->ntris[RD_PUNCH], pt_tris[2] += (unsigned)rd_frame->ntris[RD_TRANS];
+    if (++pt_n == 600) {
+        host_log("rd_gx time (us a frame): clip %llu, depth range+setup %llu, opaque+punch %llu, translucent %llu | tris a frame: opaque %llu punch %llu trans %llu",
+                 pt_sum[0] / 600, pt_sum[1] / 600, pt_sum[2] / 600, pt_sum[3] / 600, pt_tris[0] / 600, pt_tris[1] / 600, pt_tris[2] / 600);
+        memset(pt_sum, 0, sizeof pt_sum), memset(pt_tris, 0, sizeof pt_tris), pt_n = 0;
+    }
 
     /* the copy clears the colour and depth: both must be writable */
     GX_SetZMode(GX_TRUE, GX_ALWAYS, GX_TRUE);
