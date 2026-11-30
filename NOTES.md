@@ -258,3 +258,10 @@ Verified 2026-11-30 (latest): rank-screen plasma tunnel fixed (near-clipped tria
 and the Desert attract shapes) came from 97173da's sort buckets: zrange * 5e-4 is ~0.005 when a 3D stage is in the frame, while
 sprite priorities are ~2e-4 apart in 1/w, so all sprites shared a bucket and went in submission order. Not byte order: prio is a
 byte copied whole from the frame data. Fixed log buckets (2.6e-6) then split "Recommend!" again (the game steps layers 0.001 apart); now runs: depths within 0.5% of a run's first are one layer, in order sent (SORT_TOL).
+
+2026-11-30: disc reads. The Wii reads every game file through track 3 of the .bin (1.18 GB), and it read them all through one
+FILE. libfat seeks forward from a handle's cluster but walks the whole cluster chain from the file's start to seek back, so each
+switch between the music stream and a load cost a walk of up to ~36k FAT links. Patch 0065: four unbuffered handles, each read
+taking the one nearest behind it (a test of 100 interleaved reads: 3 seeks), and 128 KB steps under the lock (was 64 KB).
+Untested on the Wii. Seen in the same log: frames that miss vsync are not disc (disc reads 0) but game ~5 + sound ~2.5 +
+draw ~10 ms, just over 16.7.

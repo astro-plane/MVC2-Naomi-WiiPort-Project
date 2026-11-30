@@ -1,0 +1,182 @@
+--- a/ports/port/dc/dc_image.c	2026-11-30 10:42:39.980512957 -0700
++++ b/ports/port/dc/dc_image.c	2026-11-30 10:42:39.982159014 -0700
+@@ -33,6 +33,7 @@
+ #define CHUNK 128               /* sectors a read */
+ #define KEPT 8                  /* a CHD's hunks kept */
+ #define CHD_BUF (32 << 10)      /* the CHD file's buffer: its hunks are read a few KB at a time */
++#define POOL 4                  /* the Wii's handles on the track's file */
+ 
+ typedef struct {
+     FILE* f;
+@@ -48,6 +49,15 @@
+     int size;                   /* bytes a sector in the image */
+     int data;                   /* where in a sector its 2048 bytes start */
+     uint8_t* raw;               /* CHUNK sectors of the image */
++#ifdef MVC2_WII
++    /* more handles on the track's file, each read taking the one just behind it: the Wii's FAT driver seeks forward
++       from where a handle is but walks the file's whole cluster chain again to seek back, and track 3 is 1.18 GB, so
++       the music's reads and the loads between them each keep a handle that only moves on */
++    char path[1400];
++    FILE* pool[POOL];           /* pool[0] is f */
++    long long pos[POOL];        /* where each is, or -1 */
++    unsigned used[POOL], pool_uses;
++#endif
+ } TRACK;
+ 
+ static char why[300];
+@@ -81,6 +91,43 @@
+ }
+ 
+ /* hunk h of the CHD, kept or read; NULL when it can't be */
++
++#ifdef MVC2_WII
++/* a handle on t's file put at at, ready for a read of bytes: the nearest one at or behind at, else the least lately
++   used; NULL when none can be had */
++static FILE* track_at(TRACK* t, long long at, size_t bytes) {
++    int i, best = -1, old = 0;
++    for (i = 0; i < POOL; i++) {
++        if (t->pool[i] != NULL && t->pos[i] >= 0 && t->pos[i] <= at && (best < 0 || t->pos[i] > t->pos[best])) {
++            best = i;
++        }
++        if (t->pool[i] == NULL || t->used[i] < t->used[old]) {
++            old = i;
++            if (t->pool[i] == NULL) {
++                break;
++            }
++        }
++    }
++    if (best < 0) {
++        best = old;
++        if (t->pool[best] == NULL) {
++            if ((t->pool[best] = fopen(t->path, "rb")) == NULL) {
++                best = 0;       /* no more handles: the first one, seeking as before */
++            } else {
++                setvbuf(t->pool[best], NULL, _IONBF, 0);
++            }
++        }
++    }
++    t->used[best] = ++t->pool_uses;
++    if (t->pos[best] != at && seek(t->pool[best], at) != 0) {
++        t->pos[best] = -1;
++        return NULL;
++    }
++    t->pos[best] = at + (long long)bytes;      /* where it will be once read; -1 below if the read fails */
++    return t->pool[best];
++}
++#endif
++
+ static const uint8_t* chd_hunk(TRACK* t, uint32_t h) {
+     int i, at = 0;
+     for (i = 0; i < KEPT; i++) {
+@@ -119,13 +166,38 @@
+         return 1;
+     }
+     if (t->size == SECTOR) {
++#ifdef MVC2_WII
++        {
++            FILE* f = track_at(t, t->at + (long long)(lba - HD_FIRST) * SECTOR, (size_t)n * SECTOR);
++            int j;
++            if (f != NULL && fread(out, SECTOR, n, f) == n) {
++                return 1;
++            }
++            for (j = 0; j < POOL; j++) {
++                t->pos[j] = -1;     /* where they are is not known now */
++            }
++            return 0;
++        }
++#else
+         return seek(t->f, t->at + (long long)(lba - HD_FIRST) * SECTOR) == 0 && fread(out, SECTOR, n, t->f) == n;
++#endif
+     }
+     while (n > 0) {
+         uint32_t k = n < CHUNK ? n : CHUNK;
++#ifdef MVC2_WII
++        FILE* f = track_at(t, t->at + (long long)(lba - HD_FIRST) * t->size, (size_t)k * t->size);
++        if (f == NULL || fread(t->raw, t->size, k, f) != k) {
++            int j;
++            for (j = 0; j < POOL; j++) {
++                t->pos[j] = -1;     /* where they are is not known now */
++            }
++            return 0;
++        }
++#else
+         if (seek(t->f, t->at + (long long)(lba - HD_FIRST) * t->size) != 0 || fread(t->raw, t->size, k, t->f) != k) {
+             return 0;
+         }
++#endif
+         for (i = 0; i < k; i++) {
+             memcpy(out + i * SECTOR, t->raw + i * t->size + t->data, SECTOR);
+         }
+@@ -147,6 +219,21 @@
+     size_t i;
+     t->f = fopen(path, "rb");
+     t->size = size;
++#ifdef MVC2_WII
++    {
++        int j;
++        snprintf(t->path, sizeof t->path, "%s", path);
++        for (j = 0; j < POOL; j++) {
++            t->pool[j] = NULL;
++            t->pos[j] = -1;
++            t->used[j] = 0;
++        }
++        t->pool[0] = t->f;
++        if (t->f != NULL) {
++            setvbuf(t->f, NULL, _IONBF, 0);
++        }
++    }
++#endif
+     t->data = size == 2352 ? 16 : 0;
+     if (t->f == NULL || (size != SECTOR && size != 2352)) {
+         return 0;
+@@ -309,6 +396,16 @@
+ }
+ 
+ static void track_close(TRACK* t) {
++#ifdef MVC2_WII
++    {
++        int j;
++        for (j = 1; j < POOL; j++) {
++            if (t->pool[j] != NULL) {
++                fclose(t->pool[j]);
++            }
++        }
++    }
++#endif
+     if (t->f != NULL) {
+         fclose(t->f);
+     }
+@@ -788,7 +885,11 @@
+ #define DISC_UNLOCK()
+ #endif
+ 
++#ifdef MVC2_WII
++#define MOUNT_STEP 64           /* sectors read under the lock at a time: the reader's 128 KB steps in one */
++#else
+ #define MOUNT_STEP 32           /* sectors read under the lock at a time */
++#endif
+ 
+ static TRACK mounted;
+ static ENTRY* names;            /* by name */
+@@ -912,8 +1013,21 @@
+         if (mounted.chd == NULL && mounted.size == SECTOR) {
+             /* whole runs of a 2048-byte image read straight in */
+             n = want - got < (size_t)MOUNT_STEP * SECTOR ? want - got : (size_t)MOUNT_STEP * SECTOR;
++#ifdef MVC2_WII
++            {
++                FILE* f = track_at(&mounted, mounted.at + (long long)(lba - HD_FIRST) * SECTOR + at, n);
++                ok = f != NULL && fread(out + got, 1, n, f) == n;
++                if (!ok) {
++                    int j;
++                    for (j = 0; j < POOL; j++) {
++                        mounted.pos[j] = -1;
++                    }
++                }
++            }
++#else
+             ok = seek(mounted.f, mounted.at + (long long)(lba - HD_FIRST) * SECTOR + at) == 0 &&
+                  fread(out + got, 1, n, mounted.f) == n;
++#endif
+         } else {
+             k = (uint32_t)((skip + (want - got) + SECTOR - 1) / SECTOR);
+             k = k < MOUNT_STEP ? k : MOUNT_STEP;
