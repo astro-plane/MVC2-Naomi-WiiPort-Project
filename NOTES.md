@@ -218,6 +218,13 @@ Mode menu labels drawn as flat bars after quitting a match: "textures: no memory
 went from 29 MB at boot to 3 KB. host_try_malloc now falls back to MEM2 for any size (was 4096 up only), and the GX
 texture pool is 8 MB (was 12; about 7 MB is the most seen in use). Not yet verified.
 
+### Translucent layers drawn in the wrong order (2026-11-30)
+The select screen's "Recommend!" bubble had its plate drawn over part of its text: the PowerVR sorts translucent
+polygons per pixel, rd_gx per triangle by mean 1/w, and two parallel layers 0.1 apart cross over. rd_gx now draws a
+depth-only pre-pass of the translucent list (normal alpha blend only, texels with alpha >= 248), so what is behind a
+solid texel fails the depth test in the sorted pass. Additive blends and soft edges unchanged. Not yet verified;
+costs a second submission of the translucent list.
+
 ### Still open
 - Plasma balls / beams / big effect cells (re-check after the cr7 fix).
 - Guile's stuck Sonic Hurricane: not re-tested since 0056.

@@ -371,6 +371,10 @@ static void load_palette(int base, int n) {
 }
 
 /* ---- state ---- */
+/* the translucent list's depth pre-pass (apply_state's list): the PowerVR sorts translucent polygons a pixel at a
+   time, rd_gx a triangle at a time, so two parallel layers close together (the select screen's "Recommend!" and its
+   plate) drew in the wrong order where their triangles' mean depths crossed */
+#define TRANS_PRE (RD_TRANS + 10)
 static const u8 zfunc[8] = { GX_NEVER, GX_GREATER, GX_EQUAL, GX_GEQUAL, GX_LESS, GX_NEQUAL, GX_LEQUAL, GX_ALWAYS };
 /* RD_NEVER, RD_LESS ... RD_ALWAYS on 1/w, bigger nearer, against GX's depth, smaller nearer */
 
@@ -462,6 +466,9 @@ static int apply_state(const RD_STATE* s, int list, int st) {
         return cur_ok;
     }
     cur_list = list, cur_state = st, cur_ok = 1;
+    if (list == TRANS_PRE && !(s->src == RD_SRC_ALPHA && s->dst == RD_INV_SRC_ALPHA)) {
+        return cur_ok = 0;      /* an additive or other blend never hides what is behind it */
+    }
     if (s->tex != NULL) {
         t = tex_get(s->tex);
         if (t == NULL) {
@@ -489,6 +496,14 @@ static int apply_state(const RD_STATE* s, int list, int st) {
         GX_LoadTexObj(&t->obj, GX_TEXMAP0);
     }
     set_tev(s, t != NULL);
+    if (list == TRANS_PRE) {
+        /* depth only, from the texels that are solid: a layer behind them then fails, however the triangles sort */
+        GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+        GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
+        GX_SetAlphaCompare(GX_GEQUAL, 248, GX_AOP_AND, GX_ALWAYS, 0);
+        GX_SetZCompLoc(GX_FALSE);
+        return 1;
+    }
     if (list == RD_OPAQUE) {
         GX_SetZMode(GX_TRUE, zfunc[s->depth & 7], s->zwrite ? GX_TRUE : GX_FALSE);
     } else {
@@ -933,6 +948,23 @@ void rd_gx_present(void** xfbs, int nxfb) {
     draw_background();
     draw_list_plain(RD_OPAQUE);
     draw_list_plain(RD_PUNCH);
+    {   /* the translucent list's solid texels, depth only (see TRANS_PRE) */
+        const RD_TRI* tris = rd_frame->tris[RD_TRANS];
+        int n = rd_frame->ntris[RD_TRANS], i0 = 0;
+        GX_SetColorUpdate(GX_FALSE);
+        while (i0 < n) {
+            int j0 = i0 + 1, st = tris[i0].state;
+            while (j0 < n && tris[j0].state == st) {
+                j0++;
+            }
+            if (st < rd_frame->nstates && apply_state(&rd_frame->states[st], TRANS_PRE, st)) {
+                draw_run(&rd_frame->states[st], tris, NULL, i0, j0);
+            }
+            i0 = j0;
+        }
+        GX_SetColorUpdate(GX_TRUE);
+        cur_list = cur_state = -1;
+    }
     draw_list_sorted(RD_TRANS);
 
     /* the copy clears the colour and depth: both must be writable */
