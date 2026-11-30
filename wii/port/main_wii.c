@@ -37,6 +37,7 @@ static HOST_INPUT input;
 #define GX_TEX_BYTES() 0
 #endif
 static unsigned presented;
+int wii_p1_dir = 1;
 static int quit_req;
 
 /* ---- messages ---- */
@@ -653,6 +654,45 @@ static void read_input(void) {
     if ((wp & WPAD_BUTTON_HOME) ||
         ((pad & (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_BUTTON_START)) == (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_BUTTON_START))) {
         quit_req = 1;
+    }
+    {   /* "macro = hurricane" in mvc2.cfg: a press of the heavy punch (B) plays Guile's Sonic Hurricane motion (down, down+forward,
+           forward, forward+punch), turned the way player 1 faces (wii_p1_dir, from patch 0053) */
+        static int mode = -1, step, held_was, frames_left;
+        static unsigned last_frame;
+        if (mode < 0) {
+            const char* m = config_get("macro");
+            mode = m != NULL && strcmp(m, "hurricane") == 0;
+        }
+        if (mode) {
+            int pressed = (bits & JVS_B2) != 0;
+            uint32_t fwd = wii_p1_dir ? JVS_RIGHT : JVS_LEFT;
+            if (pressed && !held_was && step == 0) {
+                step = 1;
+                frames_left = 2;
+                last_frame = presented;
+            }
+            held_was = pressed;
+            if (step) {
+                uint32_t out = 0;
+                if (presented != last_frame) {
+                    last_frame = presented;
+                    if (--frames_left <= 0) {
+                        step++;
+                        frames_left = step == 4 ? 4 : 2;
+                    }
+                }
+                if (step == 1) out = JVS_DOWN;
+                else if (step == 2) out = JVS_DOWN | fwd;
+                else if (step == 3) out = fwd;
+                else if (step == 4) out = fwd | JVS_B2;
+                if (step > 4) {
+                    step = 0;
+                } else {
+                    bits &= ~(uint32_t)(JVS_UP | JVS_DOWN | JVS_LEFT | JVS_RIGHT | JVS_B2);
+                    bits |= out;
+                }
+            }
+        }
     }
     input.player[0] = bits;
     input.player[1] = 0;
