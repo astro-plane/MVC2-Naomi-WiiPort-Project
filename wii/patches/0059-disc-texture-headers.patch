@@ -1,6 +1,6 @@
 --- a/src/thd_load.c
 +++ b/src/thd_load.c
-@@ -7,6 +7,27 @@
+@@ -7,6 +7,28 @@
  /*			Load a file of textures, and turn its addresses		*/
  /*			into pointers; returns its size						*/
  /****************************************************************/
@@ -17,6 +17,7 @@
 +		t->type = ( Sint32 )__builtin_bswap32( ( Uint32 )t->type ) ;
 +		t->address = ( void * )__builtin_bswap32( ( Uint32 )t->address ) ;
 +		t->globl_index = ( Sint32 )__builtin_bswap32( ( Uint32 )t->globl_index ) ;
++		{ extern void host_log( const char *fmt, ... ) ; static int n ; if( n < 24 && t->type != -1 ){ n ++ ; host_log( "thd %p #%d: %dx%d type %04x at %p", adrs, i, t->width, t->height, ( unsigned )t->type, t->address ) ; } }
 +		if( t->type == -1 ) break ;
 +	}
 +}
@@ -28,7 +29,7 @@
  int thd_file_load( int no, void *adrs )
  {
  	NLthd *thd = adrs ;
-@@ -14,6 +35,7 @@
+@@ -14,6 +36,7 @@
  	int i ;
  
  	size = file_load( no, adrs, 1 ) ;
