@@ -20,7 +20,7 @@
 #define SCREEN_W 640.0
 #define SCREEN_H 480.0
 #define EPS_FLAT 4e-6       /* of a 1/w: a sprite's layers are 1e-5 apart */
-#define EPS_TILT 2e-5       /* a tilted plane's corners, as the model's float arithmetic leaves them */
+#define EPS_TILT 3e-4       /* a tilted plane's corners, as the model's float arithmetic leaves them */
 #define NEIGHBOURS 24       /* a group is compared with this many after it: a model's layers are sent together */
 
 static int valid_z(float z) {
