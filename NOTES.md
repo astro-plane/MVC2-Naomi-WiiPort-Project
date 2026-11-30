@@ -251,3 +251,5 @@ Plasma balls work.
 - Disc-read stalls, Cyclops beam, ranking screens drawn twice, rare sound spike, round-3 crash, fog in rd_gx,
   remove seek_test from start_wii.c.
 - Paused: channel WAD (wii/channel), CD-remaster music swap.
+
+Verified 2026-11-30 (latest): rank-screen plasma tunnel fixed (near-clipped triangles were dropped by sane(); now cut to the screen edges in clip_far_tris, in doubles). Far hill colour flicker fixed (bucketed sort). Still open: Cyclops Mega Optic Blast beam pieces, Magneto's cape drawn over his body (try mvc2.cfg "zbias = 0").
