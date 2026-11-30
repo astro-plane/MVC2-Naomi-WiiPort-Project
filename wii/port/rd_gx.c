@@ -824,6 +824,51 @@ static void clip_far_tris(void) {
     }
 }
 
+
+/* mvc2.cfg "diag = z": for a wide translucent beam, its depth and state beside the depths of what it overlaps (Iron Man's
+   Proton Cannon is meant to be in front of him) */
+static void diag_beam(void) {
+    static int on = -1, lines;
+    int l, i, j, shown = 0;
+    if (on < 0) {
+        const char* d = config_get("diag");
+        on = d != NULL && strcmp(d, "z") == 0;
+    }
+    if (!on || lines > 120) {
+        return;
+    }
+    for (l = RD_PUNCH; l < RD_LISTS && shown < 3; l++) {
+        const RD_TRI* t = rd_frame->tris[l];
+        for (i = 0; i < rd_frame->ntris[l] && shown < 3; i++) {
+            const RD_VTX *a = &t[i].v[0], *b = &t[i].v[1], *c = &t[i].v[2];
+            float x0 = fminf(a->x, fminf(b->x, c->x)), x1 = fmaxf(a->x, fmaxf(b->x, c->x));
+            float y0 = fminf(a->y, fminf(b->y, c->y)), y1 = fmaxf(a->y, fmaxf(b->y, c->y));
+            const RD_STATE* st;
+            int n = 0;
+            float zmin = 1e30f, zmax = 0.0f;
+            if (x1 - x0 < 450.0f || t[i].state >= rd_frame->nstates) {
+                continue;
+            }
+            st = &rd_frame->states[t[i].state];
+            for (j = 0; j < rd_frame->ntris[RD_OPAQUE]; j++) {
+                const RD_TRI* o = &rd_frame->tris[RD_OPAQUE][j];
+                float ox0 = fminf(o->v[0].x, fminf(o->v[1].x, o->v[2].x)), ox1 = fmaxf(o->v[0].x, fmaxf(o->v[1].x, o->v[2].x));
+                float oy0 = fminf(o->v[0].y, fminf(o->v[1].y, o->v[2].y)), oy1 = fmaxf(o->v[0].y, fmaxf(o->v[1].y, o->v[2].y));
+                float oz = (o->v[0].z + o->v[1].z + o->v[2].z) * (1.0f / 3.0f);
+                if (ox1 > x0 && ox0 < x1 && oy1 > y0 && oy0 < y1 && ox1 - ox0 < 300.0f) {
+                    n++;
+                    zmin = fminf(zmin, oz);
+                    zmax = fmaxf(zmax, oz);
+                }
+            }
+            host_log("diag z: list %d tri %d wide %.0fx%.0f z %g %g %g depth %d zwrite %d src %d dst %d; %d opaque tris under it z %g..%g",
+                     l, i, x1 - x0, y1 - y0, a->z, b->z, c->z, st->depth, st->zwrite, st->src, st->dst, n, zmin, zmax);
+            shown++;
+            lines++;
+        }
+    }
+}
+
 /* the translucent list, far to near by each triangle's mean 1/w, those at one depth in the order sent */
 static void draw_list_sorted(int list) {
     const RD_TRI* tris = rd_frame->tris[list];
@@ -1077,6 +1122,7 @@ void rd_gx_present(void** xfbs, int nxfb) {
         tex_failed = 0;
     }
     clip_far_tris();
+    diag_beam();
     /* the frame's 1/w, so that depth can be spread over it */
     for (l = 0; l < RD_LISTS; l++) {
         const RD_TRI* t = rd_frame->tris[l];
