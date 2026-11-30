@@ -1,0 +1,31 @@
+--- a/ports/port/nl/nl_tex.c
++++ b/ports/port/nl/nl_tex.c
+@@ -87,6 +87,28 @@
+     for (y = 0; y < h; y++) {
+         twiddle_row[y] = (w > h ? 0 : y / n * n * n) + spread(y % n);
+     }
++    if (w != h) {
++        /* a rectangle is squares one after another: the second's first texel is n * n on; checked, as a wide one
++           came out its first square twice on the Wii */
++        uint32_t want = n * n, got = w > h ? twiddle_col[n] : twiddle_row[n];
++        if (got != want) {
++            static int told;
++            uint32_t i;
++            if (told++ < 6) {
++                host_log("twiddle: %ux%u second square at %u, not %u: tables made again by sums", w, h, got, want);
++            }
++            for (i = 0; i < w; i++) {
++                uint32_t blk = i / n, in = i - blk * n, sp = 0, k;
++                for (k = 0; k < 10; k++) sp |= ((in >> k) & 1u) << (2 * k);
++                twiddle_col[i] = (w > h ? blk * want : 0) + (sp << 1);
++            }
++            for (i = 0; i < h; i++) {
++                uint32_t blk = i / n, in = i - blk * n, sp = 0, k;
++                for (k = 0; k < 10; k++) sp |= ((in >> k) & 1u) << (2 * k);
++                twiddle_row[i] = (w > h ? 0 : blk * want) + sp;
++            }
++        }
++    }
+ }
+ 
+ /* the smaller levels come first, the 1x1 level after one texel of padding */
