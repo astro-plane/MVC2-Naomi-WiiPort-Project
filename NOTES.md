@@ -273,3 +273,4 @@ merges, sprite parts sort by depth. Unverified.
 Wii test of 4e0aa00: cape right, "Recommend!" still wrong. The select screen's bubble is a model (obj_dm01), plate and text
 coplanar layers on a tilted plane, so per-triangle mean 1/w differs by position (not float noise). Now two tolerances:
 sprites 4e-6 (cape), model triangles 0.5% (Recommend, hill/haze). Unverified.
+2026-11-30 (user): no round-3 crash since the early fix, and Guile's Sonic Hurricane no longer sticks in any playthrough. Both closed.
