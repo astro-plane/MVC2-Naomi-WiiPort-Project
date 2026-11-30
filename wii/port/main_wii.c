@@ -662,13 +662,15 @@ static void read_input(void) {
         if (mode < 0) {
             const char* m = config_get("macro");
             mode = m != NULL && strcmp(m, "hurricane") == 0;
+            host_log("macro: cfg value \"%s\" -> %s", m != NULL ? m : "(none)", mode ? "on" : "off");
         }
         if (mode) {
             int pressed = (bits & JVS_B2) != 0;
             uint32_t fwd = wii_p1_dir ? JVS_RIGHT : JVS_LEFT;
             if (pressed && !held_was && step == 0) {
                 step = 1;
-                frames_left = 2;
+                frames_left = 3;
+                host_log("macro: start, facing %s", wii_p1_dir ? "right" : "left");
                 last_frame = presented;
             }
             held_was = pressed;
@@ -678,7 +680,7 @@ static void read_input(void) {
                     last_frame = presented;
                     if (--frames_left <= 0) {
                         step++;
-                        frames_left = step == 4 ? 4 : 2;
+                        frames_left = step == 4 ? 5 : 3;
                     }
                 }
                 if (step == 1) out = JVS_DOWN;
