@@ -1,0 +1,23 @@
+--- a/src/s_play.c
++++ b/src/s_play.c
+@@ -358,6 +358,20 @@
+ 						r[-20], r[-19], r[-18], r[-17], r[-16], r[-15], r[-14], r[-13],
+ 						r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12], r[13], r[14], r[15], r[16], r[17],
+ 						r[20], r[21], r[22], r[23], r[24], r[25], r[26], r[27], a->char_adrs, a->char_no.b.grp, a->char_no.b.no ) ;
++					{
++						Uint32 *t = ( Uint32 * )( a->char_adrs + a->char_ofs ) ;
++						Uint8 *f ;
++						int i ;
++						char b[400] ;
++						int n = 0 ;
++						t = ( Uint32 * )( a->char_adrs + t[a->char_no.b.grp] ) ;
++						f = ( Uint8 * )( a->char_adrs + t[a->char_no.b.no] ) ;
++						for( i = 0 ; i < 30 && n < 380 ; i++, f += 20 ){
++							n += sprintf( b + n, " %d:%02x/%02x/%02x%02x", i, f[2], f[3], f[5], f[4] ) ;
++							if( f[3] & 0x80 ){ n += sprintf( b + n, "END>%02x%02x%02x%02x", f[23], f[22], f[21], f[20] ) ; break ; }
++						}
++						host_log( "  anim cur %d start %p:%s", ( int )( ( Uint8 * )a->cg_adrs - ( Uint8 * )( a->char_adrs + t[a->char_no.b.no] ) ) / 20, f, b ) ;
++					}
+ 				}
+ 				if( obj_dm00 ) host_log( "  dm00 cnt %d obj %p thd %p | o0 %p o1 %p o2 %p o60 %p o61 %p o70 %p",
+ 					obj_dm00->cnt, obj_dm00->obj, obj_dm00->thd, obj_dm00->obj[0], obj_dm00->obj[1], obj_dm00->obj[2], obj_dm00->obj[60], obj_dm00->obj[61], obj_dm00->obj[70] ) ;
