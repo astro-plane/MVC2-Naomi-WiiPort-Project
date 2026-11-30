@@ -470,7 +470,13 @@ static int apply_state(const RD_STATE* s, int list, int st) {
         if (t->pal) {
             load_palette(s->palette, t->pal == 4 ? 16 : 256);
         }
-        GX_InitTexObjWrapMode(&t->obj, wrap_mode(s->uv_mode & 2, s->uv_mode & 8), wrap_mode(s->uv_mode & 1, s->uv_mode & 4));
+        /* GX wraps (repeat/mirror) only textures whose sides are powers of two; a cell-sized sprite texture (40x72, say)
+           wrapped anyway tears and repeats its pieces, so such a side is clamped */
+        {
+            int npot_u = (t->w & (t->w - 1)) != 0, npot_v = (t->h & (t->h - 1)) != 0;
+            GX_InitTexObjWrapMode(&t->obj, wrap_mode((s->uv_mode & 2) || npot_u, s->uv_mode & 8),
+                                  wrap_mode((s->uv_mode & 1) || npot_v, s->uv_mode & 4));
+        }
         if (t->levels) {
             /* the TSP's D adjust, as rd_soft.c's table */
             static const float dbias[4] = { 0.0f, -4.0f, -2.0f, -1.0f };
