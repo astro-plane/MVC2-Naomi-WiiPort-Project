@@ -14,6 +14,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef GEKKO
+#include <ogc/lwp_watchdog.h>
+#define NOW() gettime()
+#else
+#define NOW() 0ULL
+#endif
 #include "rd.h"
 #include "rd_list.h"
 
@@ -69,6 +75,9 @@ static float vis_max_z(const RD_TRI* t) {
         return best > 0.0f ? best : zmax;
     }
 }
+
+unsigned long long rd_order_ticks[4];       /* the sort's time, in ticks: keys and per-triangle facts, groups, radix, state order */
+unsigned long long rd_order_groups;         /* groups seen */
 
 /* per triangle, worked out in the sort's one look at them, so that drawing needn't read the triangles again just to count them:
    1 usable and on screen (the float area is good enough), 2 flat in depth, 4 not one of those: the full test decides */
@@ -169,6 +178,7 @@ int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int 
     static GPLANE* gp;
     static float* ckey;
     int i, g, h, pass;
+    unsigned long long t0, t1, t2, t3;
     if (n <= 0) {
         return 1;
     }
@@ -190,15 +200,18 @@ int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int 
             return 0;
         }
     }
+    t0 = NOW();
     for (i = 0; i < n; i++) {
         PREFETCH_TRI(&tris[i + 3]);        /* the Wii's CPU doesn't fetch ahead by itself, and waits on the memory for every line */
         key[i] = vis_max_z(&tris[i]);
         tri_info(&tris[i], i);
         pa[i].st = tris[i].state;
     }
+    t1 = NOW();
     if (ng > 1024) {
         ng = 1024;
     }
+    rd_order_groups += (unsigned long long)ng;
     /* each group's plane, if all its triangles share one */
     for (g = 0; g < ng; g++) {
         GPLANE* p = &gp[g];
@@ -276,6 +289,7 @@ int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int 
             }
         }
     }
+    t2 = NOW();
     for (i = 0; i < n; i++) {
         union { float f; uint32_t u; } k;
         k.f = key[i];
@@ -318,6 +332,8 @@ int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int 
             order[i] = src[i].i;
             ostate[i] = src[i].st;
         }
+        t3 = NOW();
+        rd_order_ticks[0] += t1 - t0, rd_order_ticks[1] += t2 - t1, rd_order_ticks[2] += t3 - t2;
         return 1;
     }
 }

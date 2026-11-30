@@ -629,6 +629,7 @@ static inline void send(const RD_VTX* v, int flat_z, const RD_VTX* col, int orth
 }
 
 /* the triangles tri[idx[i0..i1)] (all of one state), in order, a run at a time of those that go the same way */
+extern unsigned long long rd_order_ticks[4], rd_order_groups;
 static unsigned long long pt_sort, pt_cnt, pt_snd;     /* ticks in the translucent sort, the count of a run, the vertices of a run (every list) */
 extern const uint8_t* rd_order_flags(void);
 extern const float* rd_order_area(void);
@@ -1371,6 +1372,10 @@ void rd_gx_present(void** xfbs, int nxfb) {
     if (++pt_n == 600) {
         host_log("rd_gx split (us a frame): translucent sort %llu, counting runs %llu, sending vertices %llu (counting+sending: every list)",
                  (unsigned long long)ticks_to_microsecs(pt_sort) / 600, (unsigned long long)ticks_to_microsecs(pt_cnt) / 600, (unsigned long long)ticks_to_microsecs(pt_snd) / 600);
+        host_log("rd_gx sort parts (us a frame): keys+facts %llu, groups %llu (%llu a frame), radix %llu",
+                 (unsigned long long)ticks_to_microsecs(rd_order_ticks[0]) / 600, (unsigned long long)ticks_to_microsecs(rd_order_ticks[1]) / 600,
+                 rd_order_groups / 600, (unsigned long long)ticks_to_microsecs(rd_order_ticks[2]) / 600);
+        rd_order_ticks[0] = rd_order_ticks[1] = rd_order_ticks[2] = 0, rd_order_groups = 0;
         pt_sort = pt_cnt = pt_snd = 0;
         host_log("rd_gx time (us a frame): clip %llu, depth range+setup %llu, opaque+punch %llu, translucent %llu, waiting for the GPU %llu | tris a frame: opaque %llu punch %llu trans %llu",
                  pt_sum[0] / 600, pt_sum[1] / 600, pt_sum[2] / 600, pt_sum[3] / 600, pt_gxwait / 600, pt_tris[0] / 600, pt_tris[1] / 600, pt_tris[2] / 600);

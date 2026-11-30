@@ -755,6 +755,9 @@ int main(int argc, char** argv) {
     log_start();
     log_thread_start();
     PPCExcptCurPanicFn = crash_tramp;
+#ifdef MVC2_BUILD_ID
+    host_log("build %s", MVC2_BUILD_ID);
+#endif
     host_log("Wii: video %dx%d, arena2 %p-%p", rmode->fbWidth, rmode->xfbHeight, SYS_GetArena2Lo(), SYS_GetArena2Hi());
     if (!naomi_map_ram()) {
         wii_stop("Memory", "the game's RAM could not be mapped at 0x0C000000", 0);
