@@ -1,0 +1,63 @@
+--- a/include/pl_work.h
++++ b/include/pl_work.h
+@@ -18,7 +18,12 @@
+ typedef union {
+ 	Uint16	w;
+ 	Sint16	s;	/* the same, read signed to compare with an effect's timer0 */
++#ifdef WII_BE
++	/* the first byte of a big-endian halfword is its high one: grp, as the low byte is no on the Dreamcast */
++	struct { Uint8 grp ; Uint8 no ; } b;
++#else
+ 	struct { Uint8 no ; Uint8 grp ; } b;
++#endif
+ } CHAR_NO;
+ 
+ /* a script of the computer's commands being read (PLAYER_WORK has four from cpu_norm_sc, one per mode, read as an array) */
+--- a/include/scr.h
++++ b/include/scr.h
+@@ -115,9 +115,15 @@
+ /* back_color.c: the background colour */
+ typedef union BACK_COL {
+ 	Uint32	argb;
++#ifdef WII_BE
++	struct {
++		Uint8	a, r, g, b;
++	} c;
++#else
+ 	struct {
+ 		Uint8	b, g, r, a;
+ 	} c;
++#endif
+ } BACK_COL;
+ typedef struct BACK_WORK {
+ 	Sint32	mode;	/* 000: 0 one colour, 1 to 3 the gradients of back_color_set1 to set3 */
+--- a/src/s_pl3a.c
++++ b/src/s_pl3a.c
+@@ -30,6 +30,12 @@
+ void pl3a_stand_ret( PLAYER_WORK *pl_w );
+ 
+ /* each attack's table: standing and crouching, jumping, super jumping */
++#ifdef WII_BE
++#define PL3A_LE32( v )	__builtin_bswap32( v )
++#else
++#define PL3A_LE32( v )	( v )
++#endif
++
+ static Sint8 lp_tbl[4] = {  1,  2,  1,  2 } ;
+ static Sint8 mp_tbl[4] = { -1,  2, -1,  2 } ;
+ static Sint8 hp_tbl[4] = { -1, -1, -1, -1 } ;
+@@ -882,10 +888,10 @@
+ 	pl_w->acc.y = 0.0f ;
+ 	pl_w->pos.y = pl_w->ground_y ;
+ 	pl_w->pl_stance = STANCE_STAND ;
+-	PL3A_LW( pl_w )->piece_cnt.w[0] = 0x04050405 ;
+-	PL3A_LW( pl_w )->piece_cnt.w[1] = 0x01020405 ;
+-	PL3A_LW( pl_w )->piece_cnt.w[2] = 0x01020101 ;
+-	PL3A_LW( pl_w )->piece_cnt.w[3] = 0x00010202 ;
++	PL3A_LW( pl_w )->piece_cnt.w[0] = PL3A_LE32( 0x04050405 ) ;
++	PL3A_LW( pl_w )->piece_cnt.w[1] = PL3A_LE32( 0x01020405 ) ;
++	PL3A_LW( pl_w )->piece_cnt.w[2] = PL3A_LE32( 0x01020101 ) ;
++	PL3A_LW( pl_w )->piece_cnt.w[3] = PL3A_LE32( 0x00010202 ) ;
+ 	pl_w->atck_no = pl3a_at_lunch ;
+ 	HIT_RESET( pl_w ) ;
+ 	pl_char_set( pl_w, Char_Super, 2 ) ;
