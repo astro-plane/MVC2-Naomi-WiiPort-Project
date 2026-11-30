@@ -592,7 +592,11 @@ static int tri_ok(const RD_STATE* s, const RD_TRI* t) {
     if (!sane(a) || !sane(b) || !sane(c)) {
         return 0;
     }
-    area = ((double)b->x - a->x) * ((double)c->y - a->y) - ((double)b->y - a->y) * ((double)c->x - a->x);
+    if (fabsf(a->x) < 2048.0f && fabsf(b->x) < 2048.0f && fabsf(c->x) < 2048.0f && fabsf(a->y) < 2048.0f && fabsf(b->y) < 2048.0f && fabsf(c->y) < 2048.0f) {
+        area = (double)((b->x - a->x) * (c->y - a->y) - (b->y - a->y) * (c->x - a->x));      /* on screen: float is exact enough */
+    } else {
+        area = ((double)b->x - a->x) * ((double)c->y - a->y) - ((double)b->y - a->y) * ((double)c->x - a->x);
+    }
     if (area == 0.0 || !(area == area) || (s->cull != 0 && fabs(area) < RD_CULL_VAL) || (s->cull == 2 && area < 0) ||
         (s->cull == 3 && area > 0)) {
         return 0;
@@ -625,6 +629,7 @@ static inline void send(const RD_VTX* v, int flat_z, const RD_VTX* col, int orth
 }
 
 /* the triangles tri[idx[i0..i1)] (all of one state), in order, a run at a time of those that go the same way */
+static unsigned long long pt_sort, pt_cnt, pt_snd;     /* ticks in the translucent sort, the count of a run, the vertices of a run (every list) */
 static uint8_t ok_cache[RD_MAX_TRIS];       /* tri_ok of each triangle of the run being drawn: worked out once, not for the count and again for the vertices */
 
 static void draw_run(const RD_STATE* s, const RD_TRI* tris, const int* idx, int i0, int i1) {
@@ -632,6 +637,7 @@ static void draw_run(const RD_STATE* s, const RD_TRI* tris, const int* idx, int 
     while (i < i1) {
         int j = i, n = 0, mode;
         const RD_TRI* t = &tris[idx ? idx[i] : i];
+        u64 t_a = gettime(), t_b, t_c;
         if (!tri_ok(s, t)) {
             i++;
             continue;
@@ -650,6 +656,7 @@ static void draw_run(const RD_STATE* s, const RD_TRI* tris, const int* idx, int 
             ok_cache[j - i0] = (uint8_t)ok;
             j++;
         }
+        t_b = gettime();
         set_proj(mode);
         GX_Begin(GX_TRIANGLES, GX_VTXFMT0, (u16)(3 * n));
         for (; i < j; i++) {
@@ -665,6 +672,8 @@ static void draw_run(const RD_STATE* s, const RD_TRI* tris, const int* idx, int 
             send(&u->v[2], mode, col0 ? col0 : &u->v[2], mode);
         }
         GX_End();
+        t_c = gettime();
+        pt_cnt += t_b - t_a, pt_snd += t_c - t_b;
     }
 }
 
@@ -991,9 +1000,14 @@ static void draw_list_sorted(int list) {
     if (order_buf == NULL) {
         order_buf = (int*)malloc(sizeof(int) * RD_MAX_TRIS);
     }
-    if (order_buf == NULL || !rd_order_trans(tris, n, grp_start, grp_end, list == RD_TRANS ? ngroups : 0, order_buf, rd_frame->states, rd_frame->nstates)) {
-        draw_list_plain(list);
-        return;
+    {
+        u64 t0 = gettime();
+        int ok = order_buf != NULL && rd_order_trans(tris, n, grp_start, grp_end, list == RD_TRANS ? ngroups : 0, order_buf, rd_frame->states, rd_frame->nstates);
+        pt_sort += gettime() - t0;
+        if (!ok) {
+            draw_list_plain(list);
+            return;
+        }
     }
     i = 0;
     while (i < n) {
@@ -1314,6 +1328,9 @@ void rd_gx_present(void** xfbs, int nxfb) {
     pt_mark(3);
     pt_tris[0] += (unsigned)rd_frame->ntris[RD_OPAQUE], pt_tris[1] += (unsigned)rd_frame->ntris[RD_PUNCH], pt_tris[2] += (unsigned)rd_frame->ntris[RD_TRANS];
     if (++pt_n == 600) {
+        host_log("rd_gx split (us a frame): translucent sort %llu, counting runs %llu, sending vertices %llu (counting+sending: every list)",
+                 (unsigned long long)ticks_to_microsecs(pt_sort) / 600, (unsigned long long)ticks_to_microsecs(pt_cnt) / 600, (unsigned long long)ticks_to_microsecs(pt_snd) / 600);
+        pt_sort = pt_cnt = pt_snd = 0;
         host_log("rd_gx time (us a frame): clip %llu, depth range+setup %llu, opaque+punch %llu, translucent %llu, waiting for the GPU %llu | tris a frame: opaque %llu punch %llu trans %llu",
                  pt_sum[0] / 600, pt_sum[1] / 600, pt_sum[2] / 600, pt_sum[3] / 600, pt_gxwait / 600, pt_tris[0] / 600, pt_tris[1] / 600, pt_tris[2] / 600);
         memset(pt_sum, 0, sizeof pt_sum), memset(pt_tris, 0, sizeof pt_tris), pt_n = 0, pt_gxwait = 0;
