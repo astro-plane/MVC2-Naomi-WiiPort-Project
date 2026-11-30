@@ -13,6 +13,7 @@
 
 /* mvc2.cfg's fightloop: seconds per attract fight, 0 for the game's own attract (patch 0045, s_play.c) */
 int wii_fightloop;
+int wii_holdtitle;
 #include <string.h>
 #include <sys/stat.h>
 
@@ -390,11 +391,16 @@ int start_game(void) {
         rd_quality(q != NULL ? q : "half fast");
         host_log("renderer quality: %s", q != NULL ? q : "half fast");
     }
-    {   /* "fightloop = 35" in mvc2.cfg: the attract skips its logo, opening, title and ranking, and plays a new fight of that many seconds with the next six fighters each time */
-        const char* fl = config_get("fightloop");
+    {   /* "holdtitle" (on unless "holdtitle = off" in mvc2.cfg): no attract cycle; the title waits for Start */
+        const char* ht = config_get("holdtitle");
+        wii_holdtitle = !(ht != NULL && (strcmp(ht, "off") == 0 || strcmp(ht, "0") == 0));
+        if (wii_holdtitle) host_log("holdtitle: the title waits for Start");
+    }
+    {   /* "loopfights = 35" in mvc2.cfg: the attract skips its logo, opening, title and ranking, and plays a new fight of that many seconds with the next six fighters each time (off unless set; the old key "fightloop" is ignored) */
+        const char* fl = config_get("loopfights");
         wii_fightloop = fl != NULL ? atoi(fl) : 0;
         if (wii_fightloop < 0 || wii_fightloop > 600) wii_fightloop = 0;
-        if (wii_fightloop) host_log("fightloop: a fight of %d s each", wii_fightloop);
+        if (wii_fightloop) host_log("loopfights: a fight of %d s each", wii_fightloop);
     }
     const char* unlock = config_get("unlock");
     host_unlock = unlock != NULL && strcmp(unlock, "all") == 0;

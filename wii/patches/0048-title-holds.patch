@@ -1,0 +1,48 @@
+--- a/src/sys_mode.c
++++ b/src/sys_mode.c
+@@ -81,6 +81,7 @@
+ 
+ #ifdef MVC2_WII
+ extern int wii_fightloop ;	/* start_wii.c */
++extern int wii_holdtitle ;	/* start_wii.c: the title waits for Start, no attract after it */
+ #endif
+ 
+ static VEC3 light_vec[] = {
+@@ -371,6 +372,9 @@
+ static void attract_title_move( void )
+ {
+ 	Sys->timer0 -- ;
++#ifdef MVC2_WII
++	if( wii_holdtitle && !wii_fightloop && Sys->timer0 < 2 ) Sys->timer0 = 2 ;	/* the title stays until Start */
++#endif
+ 	if( !Sys->timer0 ){
+ #ifdef TARGET_DC
+ 		if( !load_ck() ){
+@@ -494,7 +498,7 @@
+ 	Sys->scene_no ++ ;
+ 	Sys->timer0 = 480 ;
+ #ifdef MVC2_WII
+-	if( wii_fightloop ) Sys->timer0 = 60 ;
++	if( wii_fightloop || wii_holdtitle ) Sys->timer0 = 60 ;
+ #endif
+ 	Palette_Init() ;
+ 	Texture_Init() ;
+--- a/src/at02_scene.c
++++ b/src/at02_scene.c
+@@ -1142,6 +1142,7 @@
+ #ifdef TARGET_DC
+ #ifdef MVC2_WII
+ extern int wii_fightloop ;	/* start_wii.c */
++extern int wii_holdtitle ;
+ #endif
+ extern void fight_load_start( int no ) ;
+ #endif
+@@ -1619,7 +1620,7 @@
+ 		if( ( ew = at02_w[i] ) && ew->be_flag ) at02_obj_disp( ew ) ;
+ 	}
+ #ifdef MVC2_WII
+-	if( wii_fightloop && Sys->timer1 > 240 ){
++	if( ( wii_fightloop || wii_holdtitle ) && Sys->timer1 > 240 ){
+ 		Sys->scene_no = 0 ;
+ 		Sys->task_step ++ ;
+ 	}
