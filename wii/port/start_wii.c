@@ -454,7 +454,7 @@ int start_game(void) {
         if (wii_fightloop) host_log("loopfights: a fight of %d s each", wii_fightloop);
     }
     const char* unlock = config_get("unlock");
-    host_unlock = unlock != NULL && strcmp(unlock, "all") == 0;
+    host_unlock = unlock == NULL || strcmp(unlock, "all") == 0;   /* everything open unless mvc2.cfg says "unlock = none" */
     host_freeplay = config_get("freeplay") != NULL && strcmp(config_get("freeplay"), "on") == 0;
     if (!dc_gd_mount(disc) && dc_disc_missing(disc) != NULL) {
         const char* err = dc_image_unpack(disc, unpack_progress);
