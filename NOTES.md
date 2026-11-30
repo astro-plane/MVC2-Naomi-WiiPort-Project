@@ -165,3 +165,48 @@ Also fixed this round: the MEM2 fallback allocator's room check wrapped around (
 The AICA/ARM7 emulation is ~8000 lines that assume little-endian sound RAM, so the Wii build leaves it out
 (WII_SOUND=OFF) and links wii/port/snd_silent.c: upstream's snd.h interface and the game's nlsnd* calls, all
 silent no-ops. Sound comes back later with a byte-order pass over snd/*.c (see the audit list above).
+
+## Fix log, 2026-11-30 (patches 0050-0063 and the build)
+Status: pushed, built by Rob in Dolphin; "verified" marks what he saw fixed on screen.
+
+### The big one: divide-by-zero rewrite clobbered cr7 (commit 4a1a5d6)
+wii/port/divzero_as.py rewrites every divw/divwu as `cmpwi 7,rB,0 / divw / bne+ 7,1f / li rD,0` so a zero divisor
+gives 0 as on the SH-4. It assumed gcc never holds a compare in cr7 across a division; gcc does. The inserted cmpwi
+overwrote the held result, so branches next to divisions went the wrong way anywhere in the program. Found through
+the font: twiddle_axes() took `w > h` as false for 256x128 (second square at 0) and `w != h` as true for 256x256.
+Fix: `-ffixed-cr7` for every file built through the rewrite (wii/CMakeLists.txt). Needs a clean build.
+Expected to touch: wide/tall twiddled textures (font halves, beams, plasma, sonic boom), tile math, timers, AI.
+Not yet verified.
+
+### Byte order: helpers that assumed a little-endian CPU
+- 0056 HI_BYTE/LO_BYTE (player.h): picked the wrong byte of cg_rival etc. on big-endian. Guile's Sonic Strike flip
+  waited for a flag that never came; throws read their grip from the wrong byte. Verified: grapples fixed, Guile's
+  leftover sprite now disappears.
+- 0057 CHAR_NO union (grp/no byte order, so char_no.w == 0x1403-style checks match), BACK_COL (argb byte order),
+  Lunch Rush piece counts (word constants read as bytes).
+- 0058 unswapped disc reads: pl_rot_ofs_set (rotated held player: table offsets and frame_box_no), Captain America's
+  shield frames (SHL0B_00_FRAME), Silver Samurai's effect spots (ef_pos_tbl). Verified with 0056: "fixed a ton".
+- 0059 texture header lists straight off the disc (system font and sprites, loading pictures, keyboard): swapped
+  by thd_list_swap() in thd_load.c, with a log of each header. The pause menu now has its font.
+- 0060 palettes: col_work now holds colours native (swapped in from disc in col_set/pl_char.c copies, back out to
+  nlSetPaletteData). Fixes colour sums: darkening (trans_flag 2), the red flash 0xff00 (was transparent),
+  alpha tricks in s_pl08/s_pl12/s_pl19/pls14_02, Amingo's appear table.
+- 0061 STrPrint/STrPrint2: the board's stack-walking VA_START replaced by stdarg on PowerPC ("0P PAUSE" -> "1P").
+
+### Audited and found fine
+Effect animations (EF_CG swaps), CPU tables (0025/0027), AI byte reads of tlocal (byte structs), model draw flags,
+ef_no, BCD score, VMU, sound RAM (SND_LD* helpers), dc_adx/dc_gd/dc_image (byte-built values), nl_obj, nl_tex texels
+and palettes, sprite-set buffers (built natively).
+
+### Diagnostics added (remove when done)
+0050 stuck line, 0052 cgraw, 0054 anim walk (whole animation of a stuck player), 0059 thd header log,
+0062 font half check (tex check), 0063 twiddle table self-check, 0047 debug tile tints (still in).
+Macro (`macro = hurricane` in mvc2.cfg, patch 0055 + main_wii.c): B fires Guile's Sonic Hurricane directly for
+the human-controlled Guile with a bar; B no longer punches while it's on. Not yet seen working.
+
+### Still open
+- Plasma balls / beams / big effect cells (re-check after the cr7 fix).
+- Guile's stuck Sonic Hurricane: not re-tested since 0056.
+- Disc-read stalls, Cyclops beam, ranking screens drawn twice, rare sound spike, round-3 crash, fog in rd_gx,
+  remove seek_test from start_wii.c.
+- Paused: channel WAD (wii/channel), CD-remaster music swap.
