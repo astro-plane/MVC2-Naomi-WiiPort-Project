@@ -977,6 +977,13 @@ void rd_gx_present(void** xfbs, int nxfb) {
     /* a margin so that the nearest and farthest are inside the depth range, not on its edges */
     zlo = lo - range * 0.002f;
     zrange = range * 1.004f;
+    {   /* diagnostic: a frame whose depth range is very wide (a polygon cut at the near plane) leaves the rest few depth steps */
+        static unsigned wide;
+        if (hi > lo * 300.0f && wide++ < 40) {
+            host_log("diag: frame 1/w from %g to %g (x%.0f), %d trans tris", (double)lo, (double)hi, (double)(hi / lo),
+                     rd_frame->ntris[RD_TRANS]);
+        }
+    }
     memset(persp, 0, sizeof persp);
     memset(ortho, 0, sizeof ortho);
     persp[0][0] = 1.0f;
