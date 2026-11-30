@@ -1,0 +1,17 @@
+--- a/src/s_pl02.c
++++ b/src/s_pl02.c
+@@ -197,7 +197,13 @@
+ /*==============================================================*/
+ static Uint8 hurricane_ck( PLAYER_WORK *pl_w )
+ {
+-	if( !com_nml_ck( pl_w, com_hurricane, &pl_w->com_w4 ) ) return 0 ;
++	{
++		Uint8 ok = com_nml_ck( pl_w, com_hurricane, &pl_w->com_w4 ) ;
++#ifdef WII_BE
++		{ extern int wii_macro_fire ; if( !ok && wii_macro_fire > 0 && pl_w->pl_no == 0 ) ok = 1 ; if( ok && wii_macro_fire > 0 && pl_w->pl_no == 0 && *pl_w->gauge_level ) wii_macro_fire = 0 ; }
++#endif
++		if( !ok ) return 0 ;
++	}
+ 	if( !*pl_w->gauge_level ) return 0 ;
+ 	com_sw_set( pl_w, &pl_w->com_w4 ) ;
+ 	pl_w->routine_1 = PL_NORM ;

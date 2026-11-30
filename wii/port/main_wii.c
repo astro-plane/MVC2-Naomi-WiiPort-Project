@@ -38,6 +38,7 @@ static HOST_INPUT input;
 #endif
 static unsigned presented;
 int wii_p1_dir = 1;
+int wii_macro_fire = 0;
 static int quit_req;
 
 /* ---- messages ---- */
@@ -657,7 +658,7 @@ static void read_input(void) {
     }
     {   /* "macro = hurricane" in mvc2.cfg: a press of the heavy punch (B) plays Guile's Sonic Hurricane motion (down, down+forward,
            forward, forward+punch), turned the way player 1 faces (wii_p1_dir, from patch 0053) */
-        static int mode = -1, step, held_was, frames_left;
+        static int mode = -1, held_was;
         static unsigned last_frame;
         if (mode < 0) {
             const char* m = config_get("macro");
@@ -666,33 +667,14 @@ static void read_input(void) {
         }
         if (mode) {
             int pressed = (bits & JVS_B2) != 0;
-            uint32_t fwd = wii_p1_dir ? JVS_RIGHT : JVS_LEFT;
-            if (pressed && !held_was && step == 0) {
-                step = 1;
-                frames_left = 3;
-                host_log("macro: start, facing %s", wii_p1_dir ? "right" : "left");
-                last_frame = presented;
+            if (pressed && !held_was) {
+                wii_macro_fire = 12;
+                host_log("macro: fire requested");
             }
             held_was = pressed;
-            if (step) {
-                uint32_t out = 0;
-                if (presented != last_frame) {
-                    last_frame = presented;
-                    if (--frames_left <= 0) {
-                        step++;
-                        frames_left = step == 4 ? 5 : 3;
-                    }
-                }
-                if (step == 1) out = JVS_DOWN;
-                else if (step == 2) out = JVS_DOWN | fwd;
-                else if (step == 3) out = fwd;
-                else if (step == 4) out = fwd | JVS_B2;
-                if (step > 4) {
-                    step = 0;
-                } else {
-                    bits &= ~(uint32_t)(JVS_UP | JVS_DOWN | JVS_LEFT | JVS_RIGHT | JVS_B2);
-                    bits |= out;
-                }
+            if (presented != last_frame) {
+                last_frame = presented;
+                if (wii_macro_fire > 0) wii_macro_fire--;
             }
         }
     }
