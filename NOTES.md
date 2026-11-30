@@ -241,6 +241,10 @@ pre-pass is compiled out (#if 0). The bias stays. The hill is probably two layer
 Plasma balls work.
 
 ### Still open
+- Cyclops's Mega Optic Blast (screenshots 2026-11-30): the beam drawn with rectangular pieces missing (stage shows through,
+  or a lone white block), and the rank screen's plasma tunnel with a white "wall" where its near polygons should be. Both
+  look like geometry not drawn. rd_gx.c diag_frame() and a wide-1/w-range log (lines starting "diag:") were added to see
+  whether triangles are dropped (z <= 0 or off-screen numbers) or the frame's depth range collapses. Remove afterwards.
 - Hill in an orange-sky stage with an arch: shows hazed, bright green, dark green or teal at different moments
   (long-standing). Suspected depth fighting with its haze layer (see above); if it persists, look at the palette line.
 - Guile's stuck Sonic Hurricane: not re-tested since 0056.
