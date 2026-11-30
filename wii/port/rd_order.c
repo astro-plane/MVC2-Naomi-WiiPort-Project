@@ -144,7 +144,6 @@ int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int 
     static int *ia, *ib, cap;
     static GPLANE* gp;
     static float* ckey;
-    static unsigned hist[2048];
     int i, g, h, pass;
     if (n <= 0) {
         return 1;
@@ -255,23 +254,40 @@ int rd_order_trans(const RD_TRI* tris, int n, const int* gs, const int* ge, int 
         k.f = key[i];
         kb[i] = k.f > 0.0f && k.f < 3e38f ? k.u : 0;       /* a positive float's bits sort as the float */
     }
-    /* far to near, triangles of one key in the order sent: a stable radix sort, 11 bits a pass */
-    for (pass = 0; pass < 3; pass++) {
-        int shift = pass * 11, *src = pass & 1 ? ib : ia, *dst = pass & 1 ? ia : ib;
-        unsigned sum = 0;
-        memset(hist, 0, sizeof hist);
+    /* far to near, triangles of one key in the order sent: a stable radix sort, 11 bits a pass, the three counts in one look at the keys */
+    {
+        static unsigned hs[3][2048];
+        int *src = ia, *dst = ib;
+        memset(hs, 0, sizeof hs);
         for (i = 0; i < n; i++) {
-            hist[kb[src[i]] >> shift & 2047]++;
+            uint32_t k = kb[i];
+            hs[0][k & 2047]++, hs[1][k >> 11 & 2047]++, hs[2][k >> 22 & 2047]++;
         }
-        for (i = 0; i < 2048; i++) {
-            unsigned c = hist[i];
-            hist[i] = sum;
-            sum += c;
+        for (pass = 0; pass < 3; pass++) {
+            unsigned sum = 0, *h = hs[pass];
+            int shift = pass * 11, skip = 0;
+            for (i = 0; i < 2048; i++) {
+                unsigned c = h[i];
+                if (c == (unsigned)n) {
+                    skip = 1;       /* every key has the same digit: the pass would change nothing */
+                    break;
+                }
+                h[i] = sum;
+                sum += c;
+            }
+            if (skip) {
+                continue;
+            }
+            for (i = 0; i < n; i++) {
+                int t = src[i];
+                dst[h[kb[t] >> shift & 2047]++] = t;
+            }
+            {
+                int* x = src;
+                src = dst, dst = x;
+            }
         }
-        for (i = 0; i < n; i++) {
-            dst[hist[kb[src[i]] >> shift & 2047]++] = src[i];
-        }
+        memcpy(order, src, sizeof *order * (size_t)n);
+        return 1;
     }
-    memcpy(order, ib, sizeof *order * (size_t)n);
-    return 1;
 }
