@@ -651,7 +651,7 @@ typedef struct {
 } SORT_KEY;
 
 static SORT_KEY* sortbuf;
-#define SORT_SCALE (262144.0f)    /* buckets per doubling of 1/w: depths within about 2.6e-6 of each other are one */
+#define SORT_TOL (5e-3f)    /* of a depth (1/w) */
 
 static int by_key(const void* a, const void* b) {
     const SORT_KEY *x = a, *y = b;
@@ -879,13 +879,23 @@ static void draw_list_sorted(int list) {
     }
     for (i = 0; i < n; i++) {
         const RD_TRI* t = &tris[i];
-        /* depths within a few millionths of each other count as one: layers the game puts at the same depth (a plate and
-           its text) go in the order sent, as on the PowerVR, and not by the last bits of their float depths */
-        float mean = (t->v[0].z + t->v[1].z + t->v[2].z) * (1.0f / 3.0f);
-        /* the step is relative to the depth, not the frame's range: a sprite's 1/w is about 1/100, its priorities 2e-4
-           apart and the game's steps within one priority (0.001 on z) about 1e-7, while a 3D stage makes the range ~10 */
-        sortbuf[i].key = mean > 0.0f ? floorf(log2f(mean) * SORT_SCALE) : -1e30f;
+        sortbuf[i].key = (t->v[0].z + t->v[1].z + t->v[2].z) * (1.0f / 3.0f);
         sortbuf[i].idx = i;
+    }
+    /* far to near, then each run of depths within SORT_TOL of the run's first is one layer, in the order sent: the game puts a
+       plate and its text, or a priority's sprites, a hair apart (0.001 on z each), and the PowerVR draws them as sent. Runs
+       and not fixed buckets, so that a pair never splits for lying either side of a bucket's edge. Priorities are 1% or
+       more apart. */
+    qsort(sortbuf, (size_t)n, sizeof *sortbuf, by_key);
+    {
+        float anchor = sortbuf[0].key, group = 0.0f;
+        for (i = 0; i < n; i++) {
+            if (sortbuf[i].key > anchor * (1.0f + SORT_TOL)) {
+                anchor = sortbuf[i].key;
+                group += 1.0f;
+            }
+            sortbuf[i].key = group;
+        }
     }
     qsort(sortbuf, (size_t)n, sizeof *sortbuf, by_key);
     order = (int*)malloc((size_t)n * sizeof *order);

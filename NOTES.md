@@ -257,4 +257,4 @@ Verified 2026-11-30 (latest): rank-screen plasma tunnel fixed (near-clipped tria
 2026-11-30: sprites drawn in the wrong order (Iron Man over his Proton Cannon, Magneto's cape over him, likely the Cyclops beam
 and the Desert attract shapes) came from 97173da's sort buckets: zrange * 5e-4 is ~0.005 when a 3D stage is in the frame, while
 sprite priorities are ~2e-4 apart in 1/w, so all sprites shared a bucket and went in submission order. Not byte order: prio is a
-byte copied whole from the frame data. Buckets are now relative to the depth (log2 * 262144, ~2.6e-6).
+byte copied whole from the frame data. Fixed log buckets (2.6e-6) then split "Recommend!" again (the game steps layers 0.001 apart); now runs: depths within 0.5% of a run's first are one layer, in order sent (SORT_TOL).
