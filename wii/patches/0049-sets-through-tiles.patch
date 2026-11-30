@@ -1,23 +1,29 @@
 diff --git a/src/sprite.c b/src/sprite.c
-index 6a99491..e66392f 100644
+index 6a99491..59423cf 100644
 --- a/src/sprite.c
 +++ b/src/sprite.c
-@@ -224,7 +224,9 @@ int sprite_tex_set( PLAYER_WORK *w )
+@@ -224,7 +224,14 @@ int sprite_tex_set( PLAYER_WORK *w )
  	int bytes, tile_size, nx, ny, tex, col, cnt, n, i, j ;
  
  	if( w->spr_no == -1 ) return tile_cnt ;
-+#ifndef WII_BE
++#ifdef WII_BE
++	if( ( w->spr_no & SPR_NO_SET ) && tile_cnt > 0x100 ){
++		w->tile_top = -1 ;
++		return tile_cnt ;
++	}
++#else
  	if( w->spr_no & SPR_NO_SET ) return tile_cnt ;
 +#endif
  	w->tile_top = tile_cnt ;
  	dst = SPR_BUFF ;
  	cache_inv( dst, 0x20000 ) ;
-@@ -786,8 +788,12 @@ int sprite_disp( PLAYER_WORK *w )
+@@ -786,8 +793,13 @@ int sprite_disp( PLAYER_WORK *w )
  	int n ;
  
  	if( w->spr_no == -1 ) return 0 ;
 +#ifdef WII_BE
-+	n = sprite_put( w ) ;
++	if( ( w->spr_no & SPR_NO_SET ) && w->tile_top == -1 ) n = sprite_set_put( w ) ;
++	else n = sprite_put( w ) ;
 +#else
  	if( w->spr_no & SPR_NO_SET ) n = sprite_set_put( w ) ;
  	else n = sprite_put( w ) ;
