@@ -270,3 +270,6 @@ draw ~10 ms, just over 16.7.
 before (sprite.c spr.z += 0.001), ~1e-5 of the depth at z ~100, so 0.5% merged body and cape into sent order. "Recommend!"
 had only part of its text covered, so its plate and text are one depth apart by float noise. SORT_TOL is now 4e-6: noise
 merges, sprite parts sort by depth. Unverified.
+Wii test of 4e0aa00: cape right, "Recommend!" still wrong. The select screen's bubble is a model (obj_dm01), plate and text
+coplanar layers on a tilted plane, so per-triangle mean 1/w differs by position (not float noise). Now two tolerances:
+sprites 4e-6 (cape), model triangles 0.5% (Recommend, hill/haze). Unverified.
