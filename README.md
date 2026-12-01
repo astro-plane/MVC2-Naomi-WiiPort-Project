@@ -29,6 +29,13 @@ the last measured logs, 1 to 4 frames in 600 went over budget, in the heaviest s
 - [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the Wii tools installed in `/opt/devkitpro`:
   `sudo dkp-pacman -S wii-dev` (devkitPPC, libogc, libfat).
 - Your own *Marvel vs. Capcom 2* USA Dreamcast disc, dumped as `.cue` + `.bin`.
+
+### Disc version used
+
+Developed and tested with the **USA Dreamcast release**, dumped as *Marvel vs. Capcom 2 (USA)* (`.cue` + `.bin`, the
+Redump name). Its `1ST_READ.BIN` is 1,809,817 bytes, which the game's log prints at start
+(`1ST_READ.BIN in the image: found, lba 548116, 1809817 bytes`). Other regions and revisions are untested: the port's
+patches and tables are made for this one.
 - An SD card (FAT32) and a Wii with the Homebrew Channel.
 
 ### Build for a real Wii
