@@ -58,8 +58,12 @@ set(GAME_OPTIONS -std=gnu89 -fwrapv -fno-strict-aliasing -w -O2 -fno-delete-null
     -include ${PORT}/include/port_prefix.h -fno-zero-initialized-in-bss ${COMMON})
 if(NOT WII_CLANG_CHECK)
     list(APPEND GAME_OPTIONS -fno-toplevel-reorder)
-    # the watchdog in main_wii.c reads the game's call chain when a frame never ends
-    list(APPEND GAME_OPTIONS -finstrument-functions)
+    # the watchdog in main_wii.c reads the game's call chain when a frame never ends: two extra calls in every function
+    # of the game, so off unless asked for (-DWII_CALLCHAIN=ON) to chase a freeze
+    option(WII_CALLCHAIN "instrument the game's functions for the watchdog's call chain (slower)" OFF)
+    if(WII_CALLCHAIN)
+        list(APPEND GAME_OPTIONS -finstrument-functions)
+    endif()
     # each divw/divwu by 0 gives 0 (wii/port/divzero_as.py runs as gcc's assembler)
     execute_process(COMMAND ${CMAKE_C_COMPILER} -print-prog-name=as OUTPUT_VARIABLE WII_AS OUTPUT_STRIP_TRAILING_WHITESPACE)
     file(WRITE ${CMAKE_BINARY_DIR}/wii_as/as
