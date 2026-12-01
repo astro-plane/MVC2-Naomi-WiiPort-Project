@@ -56,6 +56,12 @@ set(HOST_ABI -fno-short-enums)
 set(COMMON -ffp-contract=off -fsigned-char ${HOST_ABI})
 set(GAME_OPTIONS -std=gnu89 -fwrapv -fno-strict-aliasing -w -O2 -fno-delete-null-pointer-checks
     -include ${PORT}/include/port_prefix.h -fno-zero-initialized-in-bss ${COMMON})
+# the game's C at -O3 (-DWII_GAME_O3=OFF for -O2, if a build misbehaves)
+option(WII_GAME_O3 "build Capcom's code at -O3" ON)
+if(WII_GAME_O3)
+    list(REMOVE_ITEM GAME_OPTIONS -O2)
+    list(APPEND GAME_OPTIONS -O3 -fno-tree-loop-distribute-patterns)
+endif()
 if(NOT WII_CLANG_CHECK)
     list(APPEND GAME_OPTIONS -fno-toplevel-reorder)
     # the watchdog in main_wii.c reads the game's call chain when a frame never ends: two extra calls in every function
