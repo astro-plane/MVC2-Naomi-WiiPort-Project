@@ -1,0 +1,50 @@
+--- a/ports/port/snd/aica.c
++++ b/ports/port/snd/aica.c
+@@ -1903,16 +1903,26 @@
+     }
+ }
+ 
++#ifdef GEKKO
++#include <ogc/lwp_watchdog.h>
++unsigned long long aica_wii_ticks[3], aica_wii_chans;   /* ARM driver, channels, the rest (effects, output) */
++#define WT() gettime()
++#else
++#define WT() 0ULL
++#endif
+ void aica_render(int16_t* out, int n) {
++    unsigned long long w0, w1, w2;
+     while (n > 0) {
+         int len = n < chunk ? n : chunk, i, c, mvol = reg16(0x2800) & 15;
+         unsigned active = 0;
+         PROF_START(a);
++        w0 = WT();
+         PERF(AICA_PERF_CHUNK);
+         aica_watch_gen++;           /* the channels move on in each chunk's mix */
+         run_cpu(len);
+         PERF(AICA_PERF_ARM_END);
+         PROF_STOP(PZ_SND_ARM, a);
++        w1 = WT();
+         PROF_START(t);
+         memset(mix_l, 0, chunk * sizeof mix_l[0]);
+         memset(mix_r, 0, chunk * sizeof mix_r[0]);
+@@ -1932,6 +1942,10 @@
+             }
+         }
+         last_active = active;
++        w2 = WT();
++#ifdef GEKKO
++        aica_wii_ticks[0] += w1 - w0, aica_wii_ticks[1] += w2 - w1, aica_wii_chans += active;
++#endif
+         PERF(AICA_PERF_MIX_END);
+         PROF_STOP(PZ_SND_CHANNELS, t);
+         PROF_COUNT(PZ_SND_CHANNELS, active);
+@@ -1980,6 +1994,9 @@
+             out[i * 2] = (int16_t)out_level((int32_t)((int64_t)l * g >> 15));
+             out[i * 2 + 1] = (int16_t)out_level((int32_t)((int64_t)r * g >> 15));
+         }
++#ifdef GEKKO
++        aica_wii_ticks[2] += WT() - w2;
++#endif
+         out += len * 2;
+         n -= len;
+     }

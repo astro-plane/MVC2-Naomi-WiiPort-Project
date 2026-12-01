@@ -71,6 +71,7 @@ void wii_audio_open(void) {
 
 /* the game's frame: made, then resampled (linear, between each input frame and the one before; a little faster or slower
    to keep the ring near its level) */
+extern unsigned long long aica_wii_ticks[3], aica_wii_chans;
 void wii_audio_frame(void) {
     static unsigned n_frames, slow_frames;
     static uint64_t sum, worst;
@@ -91,6 +92,10 @@ void wii_audio_frame(void) {
         host_log("audio: %u frames, a frame of sound takes %u us on average, %u us at most, %u over 14 ms; ring %u frames, %u of %u blocks ran dry",
                  n_frames, (unsigned)(ticks_to_microsecs(sum) / 600), (unsigned)ticks_to_microsecs(worst), slow_frames,
                  (unsigned)(head - tail), (unsigned)dry_blocks, (unsigned)blocks);
+        host_log("audio parts (us a frame): sound driver (ARM) %u, voices %u (%u playing on average), effects+output %u",
+                 (unsigned)(ticks_to_microsecs(aica_wii_ticks[0]) / 600), (unsigned)(ticks_to_microsecs(aica_wii_ticks[1]) / 600),
+                 (unsigned)(aica_wii_chans / 600 / 46), (unsigned)(ticks_to_microsecs(aica_wii_ticks[2]) / 600));
+        aica_wii_ticks[0] = aica_wii_ticks[1] = aica_wii_ticks[2] = aica_wii_chans = 0;
         sum = worst = 0;
     }
     if (!opened || n <= 0 || in == NULL) {
