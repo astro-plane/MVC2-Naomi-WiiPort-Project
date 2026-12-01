@@ -421,6 +421,12 @@ static void seek_test(void) {
 
 int start_game(void) {
     setenv("MVC2_TRACE_GD", "1", 1);
+    {   /* the sound CPU's driver as C (upstream's snd_drv.c) instead of the ARM interpreter: "sndnative = 0" in mvc2.cfg for
+           the interpreter, 1 for its timer interrupt only */
+        const char* v = config_get("sndnative");
+        setenv("MVC2_SNDNATIVE", v != NULL ? v : "3", 1);
+        host_log("sound driver: %s", v != NULL && strcmp(v, "0") == 0 ? "ARM interpreter (mvc2.cfg)" : v != NULL ? v : "native C (3)");
+    }
     {   /* the disc read on the reader's thread while the game's frames go on (wii_reader.c): "reader = off" in mvc2.cfg for none */
         const char* r = config_get("reader");
         if (r == NULL || strcmp(r, "off") != 0) {
