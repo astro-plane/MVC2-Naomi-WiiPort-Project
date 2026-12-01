@@ -1,5 +1,5 @@
 # MVC2-Naomi-WiiPort-Project
-A in progress port of *Marvel vs. Capcom 2* to the Nintendo Wii.
+A port of *Marvel vs. Capcom 2* to the Nintendo Wii.
 
 This builds on [gibletto/mvc2-naomi-dc](https://github.com/gibletto/mvc2-naomi-dc), an AGPL-3.0 decompilation of the game
 with PC, 3DS, PSP and MiSTer ports. That project is included here, unmodified, as the git submodule `upstream/`; the
@@ -17,9 +17,65 @@ game, as upstream describes. `.gitignore` keeps common ROM and disc formats out 
 
 ## Status
 
-See [NOTES.md](NOTES.md) (findings and spikes) and [DESIGN_RENDERER.md](DESIGN_RENDERER.md) (GX renderer plan).
-The Wii skeleton in `wii/` boots in Dolphin with video (480i/480p and 240p), controller input, SD card access and
-frame timing. The game itself does not run yet.
+Playable on a real Wii from the USA Dreamcast disc: fights, menus, sound and music. Fights run at or near 60 fps (in
+the last measured logs, 1 to 4 frames in 600 went over budget, in the heaviest supers). Findings are in
+[NOTES.md](NOTES.md), the renderer's design in [DESIGN_RENDERER.md](DESIGN_RENDERER.md).
+
+## Building
+
+### What you need
+
+- macOS or Linux with `git`, `cmake` (3.20 or newer), `ninja` and `python3`.
+- [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the Wii tools installed in `/opt/devkitpro`:
+  `sudo dkp-pacman -S wii-dev` (devkitPPC, libogc, libfat).
+- Your own *Marvel vs. Capcom 2* USA Dreamcast disc, dumped as `.cue` + `.bin`.
+- An SD card (FAT32) and a Wii with the Homebrew Channel.
+
+### Build for a real Wii
+
+    git clone --recurse-submodules https://github.com/astro-plane/MVC2-Naomi-WiiPort-Project.git
+    cd MVC2-Naomi-WiiPort-Project
+    bash wii/tools/wiibuild.sh
+
+The script updates the checkout, applies the patches in `wii/patches/` to `upstream/`, builds in `build-wii-real/`, and
+puts `boot.dol`, `meta.xml` and `icon.png` in `~/mvc2-wii/wii-sd/apps/mvc2/`. If an SD card named `WII SD` is mounted
+(macOS), it copies them to the card too. It prints `built <commit>` when done. The first build takes a while; later
+ones only rebuild what changed. On a failure it prints the first error.
+
+`bash wii/tools/run.sh` builds the same thing for the Dolphin emulator instead.
+
+### SD card layout
+
+    apps/mvc2/boot.dol, meta.xml, icon.png     (from the build)
+    mvc2/disc/Marvel vs. Capcom 2 (USA).cue     (your disc dump, with its .bin files beside it)
+    mvc2/mvc2.cfg                               (optional settings, below)
+
+Start it from the Homebrew Channel. The game writes `mvc2/mvc2.log` each run (useful when reporting a problem).
+
+### Controls
+
+Classic Controller or GameCube pad. HOME (or L+R+START on the pad) quits. Z on the pad, or 1+2 on the remote, adds a
+coin. MINUS on the Classic Controller (L+R+Z on the pad) saves a snapshot (`snapNN.bmp`) beside the log.
+
+### mvc2.cfg
+
+One `key = value` per line; all optional.
+
+| Key | Effect |
+|---|---|
+| `video = 240p` | 240p output instead of 480i/480p |
+| `snapshots = off` | turns the snapshot button off |
+| `sndnative = 0` | runs the sound driver on the emulated ARM CPU instead of as native C (slower; for comparison) |
+| `reader = off` | reads the disc on the game's thread instead of a background thread |
+
+### Profiling build
+
+    WII_PROFILE=ON bash wii/tools/wiibuild.sh
+    # play a minute, copy mvc2/mvc2.log from the card to ~/mvc2-wii/, then:
+    bash wii/tools/profsyms.sh
+
+samples the game's functions every millisecond and names the busiest ones. It runs a little slower; build again
+without `WII_PROFILE=ON` for the normal version.
 
 ## What is mine, and what is not
 
