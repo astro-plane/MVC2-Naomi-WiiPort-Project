@@ -41,6 +41,7 @@ static int inited;
 typedef struct TEX {
     const RD_TEXTURE* key;
     uint32_t serial;
+    int slab;           /* 1 + the slab entry it draws from (small textures, by serial), 0 none */
     uint32_t hash;      /* of the texels it was made from: a new serial with the same texels needs no new conversion */
     int w, h;
     int fmt;            /* a GX_TF_ */
@@ -232,6 +233,8 @@ static void conv_level(int format, const void* src, int w, int h, uint8_t* out) 
 }
 
 /* t's texels, and their mip levels, in GX's layout (each level after the one before); 0 when there is no room */
+#define SLAB_BYTES 1024
+static uint8_t* conv_fixed;     /* set: tex_convert writes there (a slab of SLAB_BYTES), not in the pool */
 static int tex_convert(TEX* t, const RD_TEXTURE* src) {
     int w = src->width, h = src->height, k, levels = 0, efmt;
     size_t bytes = 0, at = 0;
@@ -305,7 +308,13 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
         tex_pool_tried = 1;
         tex_pool = m ? (uint8_t*)(((uintptr_t)m + 31) & ~(uintptr_t)31) : NULL;
     }
-    if (t->data != NULL && t->bytes == bytes) {
+    if (conv_fixed != NULL) {
+        if (bytes > SLAB_BYTES) {
+            return 0;
+        }
+        out = conv_fixed;
+        tex_bytes += t->data != NULL ? 0 : 0;
+    } else if (t->data != NULL && t->bytes == bytes) {
         out = t->data;                      /* same size as before: the texels are rewritten in place */
         tex_bytes -= t->bytes;
     } else if (tex_pool != NULL && tex_pool_used + ((bytes + 31) & ~(size_t)31) > TEX_BUDGET &&
@@ -330,9 +339,14 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
         at += level_bytes(efmt, lw, lh);
     }
     DCFlushRange(out, bytes);
-    t->data = out;
-    t->bytes = bytes;
-    tex_bytes += bytes;
+    if (conv_fixed != NULL) {
+        t->data = out;
+        t->bytes = 0;                       /* the slab's, not the pool's */
+    } else {
+        t->data = out;
+        t->bytes = bytes;
+        tex_bytes += bytes;
+    }
     if (t->pal) {
         GX_InitTexObjCI(&t->obj, out, (u16)w, (u16)h, (u8)t->fmt, GX_REPEAT, GX_REPEAT, levels ? GX_TRUE : GX_FALSE, GX_TLUT0);
     } else {
@@ -367,6 +381,123 @@ static __attribute__((unused)) uint32_t tex_hash(const RD_TEXTURE* src) {
     return h;
 }
 
+/* ---- small textures by content: the game reloads its sprite tiles into alternating slots every frame, and the
+   loader (nl_tex.c) gives the same texels the same serial wherever they land; a converted tile is kept by its serial in
+   one of these slabs, so a tile seen again in any slot needs no conversion ---- */
+
+#define SLABS 2048
+#define SLAB_HASH 4096
+typedef struct {
+    uint32_t serial;
+    uint16_t w, h;
+    uint8_t fmt, pal, ok;
+    unsigned used;              /* the frame it was last drawn in */
+    GXTexObj obj;
+} SLAB;
+static SLAB* slabs;
+static uint8_t* slab_mem;
+static int16_t slab_index[SLAB_HASH];  /* 1 + entry, 0 empty; open addressing on the serial */
+static unsigned slab_frame = 10, slab_hand, slab_hits, slab_miss;
+
+static int slab_find(uint32_t serial, int w, int h) {
+    unsigned k = (serial * 2654435761u) & (SLAB_HASH - 1), n;
+    for (n = 0; n < SLAB_HASH; n++, k = (k + 1) & (SLAB_HASH - 1)) {
+        int e = slab_index[k] - 1;
+        if (e < 0) {
+            return -1;
+        }
+        if (slabs[e].ok && slabs[e].serial == serial && slabs[e].w == w && slabs[e].h == h) {
+            return e;
+        }
+    }
+    return -1;
+}
+
+static void slab_rehash(void) {
+    int e;
+    memset(slab_index, 0, sizeof slab_index);
+    for (e = 0; e < SLABS; e++) {
+        if (slabs[e].ok) {
+            unsigned k = (slabs[e].serial * 2654435761u) & (SLAB_HASH - 1);
+            while (slab_index[k] != 0) {
+                k = (k + 1) & (SLAB_HASH - 1);
+            }
+            slab_index[k] = (int16_t)(e + 1);
+        }
+    }
+}
+
+/* t drawn from the slab holding src's serial, converted into one if none does; 0 when it can't (the pool's way then) */
+static int slab_get(TEX* t, const RD_TEXTURE* src) {
+    int e, tries;
+    if (slabs == NULL) {
+        static int tried;
+        if (tried) {
+            return 0;
+        }
+        tried = 1;
+        slabs = calloc(SLABS, sizeof *slabs);
+        slab_mem = host_mem2_alloc((size_t)SLABS * SLAB_BYTES + 32);
+        if (slabs == NULL || slab_mem == NULL) {
+            slabs = NULL;
+            return 0;
+        }
+        slab_mem = (uint8_t*)(((uintptr_t)slab_mem + 31) & ~(uintptr_t)31);
+    }
+    if (src->levels != 0 || src->unpack != NULL || src->texels == NULL || src->width > 32 || src->height > 32 ||
+        (src->format != RD_PAL4 && src->format != RD_PAL8)) {
+        return 0;
+    }
+    e = slab_find(src->serial, src->width, src->height);
+    if (e >= 0) {
+        slab_hits++;
+    } else {
+        /* a slab not drawn in this frame or the last two (the GPU may still read those) */
+        for (tries = 0; tries < SLABS; tries++) {
+            slab_hand = (slab_hand + 1) % SLABS;
+            if (!slabs[slab_hand].ok || slabs[slab_hand].used + 2 < slab_frame) {
+                break;
+            }
+        }
+        if (tries == SLABS) {
+            return 0;
+        }
+        e = (int)slab_hand;
+        {
+            TEX tmp;
+            int ok, was_ok = slabs[e].ok;
+            memset(&tmp, 0, sizeof tmp);
+            slabs[e].ok = 0;
+            conv_fixed = slab_mem + (size_t)e * SLAB_BYTES;
+            ok = tex_convert(&tmp, src);
+            conv_fixed = NULL;
+            if (was_ok || ok) {
+                if (ok) {
+                    slabs[e].serial = src->serial, slabs[e].w = (uint16_t)src->width, slabs[e].h = (uint16_t)src->height;
+                    slabs[e].fmt = (uint8_t)tmp.fmt, slabs[e].pal = (uint8_t)tmp.pal, slabs[e].obj = tmp.obj, slabs[e].ok = 1;
+                }
+                slab_rehash();      /* cheap enough: misses are what's left after the hits */
+            }
+            if (!ok) {
+                return 0;
+            }
+        }
+        slab_miss++;
+    }
+    slabs[e].used = slab_frame;
+    if (!t->slab && t->data != NULL) {
+        tex_bytes -= t->bytes;      /* its pool texels are given up */
+    }
+    t->slab = e + 1;
+    t->data = slab_mem + (size_t)e * SLAB_BYTES;
+    t->bytes = 0;
+    t->w = slabs[e].w, t->h = slabs[e].h, t->levels = 0;
+    t->fmt = slabs[e].fmt, t->pal = slabs[e].pal;
+    t->obj = slabs[e].obj;
+    t->serial = src->serial;
+    return 1;
+}
+
 static TEX* tex_get(const RD_TEXTURE* src) {
     unsigned h = (unsigned)(((uintptr_t)src >> 4) % NBUCKET);
     TEX* t;
@@ -385,9 +516,18 @@ static TEX* tex_get(const RD_TEXTURE* src) {
         t->next = bucket[h];
         bucket[h] = t;
     } else if (t->data != NULL && t->w == src->width && t->h == src->height) {
-        if (t->serial == src->serial) {
+        if (t->serial == src->serial && (!t->slab || (slabs[t->slab - 1].ok && slabs[t->slab - 1].serial == t->serial))) {
+            if (t->slab) {
+                slabs[t->slab - 1].used = slab_frame;
+            }
             return t;
         }
+    }
+    if (slab_get(t, src)) {
+        return t;
+    }
+    if (t->slab) {      /* leaving its slab for the pool: no texels of its own */
+        t->slab = 0, t->data = NULL, t->bytes = 0;
     }
     {
         u64 c0 = gettime();
@@ -1037,6 +1177,7 @@ void rd_gx_group(int on) {
 
 /* the frame is over: its groups with it */
 void rd_gx_frame_done(void) {
+    slab_frame++;
     ngroups = 0;
     grp_open = -1;
 }
@@ -1448,9 +1589,10 @@ void rd_gx_present(void** xfbs, int nxfb) {
                  (unsigned long long)ticks_to_microsecs(rd_order_ticks[0]) / 600, (unsigned long long)ticks_to_microsecs(rd_order_ticks[1]) / 600,
                  rd_order_groups / 600, (unsigned long long)ticks_to_microsecs(rd_order_ticks[2]) / 600);
         rd_order_ticks[0] = rd_order_ticks[1] = rd_order_ticks[2] = 0, rd_order_groups = 0;
-        host_log("rd_gx states (a frame): %llu applied in %llu us; %llu textures converted (%llu texels) in %llu us, %llu rewritten unchanged (skipped)",
+        host_log("rd_gx states (a frame): %llu applied in %llu us; %llu textures converted (%llu texels) in %llu us; tile slabs: %u found, %u made",
                  pt_napply / 600, (unsigned long long)ticks_to_microsecs(pt_apply) / 600, pt_nconv / 600, pt_bytes / 600,
-                 (unsigned long long)ticks_to_microsecs(pt_conv) / 600, pt_same / 600);
+                 (unsigned long long)ticks_to_microsecs(pt_conv) / 600, slab_hits / 600, slab_miss / 600);
+        slab_hits = slab_miss = 0;
         pt_apply = pt_napply = pt_conv = pt_nconv = pt_bytes = pt_same = 0;
         pt_sort = pt_cnt = pt_snd = 0;
         host_log("rd_gx time (us a frame): clip %llu, depth range+setup %llu, opaque+punch %llu, translucent %llu, waiting for the GPU %llu | tris a frame: opaque %llu punch %llu trans %llu",
