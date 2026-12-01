@@ -203,6 +203,94 @@ static void* log_main(void* arg) {
     return NULL;
 }
 
+#ifdef WII_PROFILE
+/* ---- the sampling profiler: a thread above the game's wakes each millisecond and notes the game function running (the
+   top of the instrumented call chain) and every function on the chain (inclusive); every 10 seconds the top ones are
+   logged as addresses, named afterwards with wii/tools/profsyms.sh ---- */
+#define PROF_SLOTS 4096
+typedef struct { void* fn; unsigned self, incl; } PSLOT;
+static PSLOT pslot[PROF_SLOTS];
+static unsigned prof_total, prof_host;
+
+static PSLOT* pslot_get(void* fn) {
+    unsigned h = (unsigned)(((uintptr_t)fn >> 2) * 2654435761u) & (PROF_SLOTS - 1), k;
+    for (k = 0; k < PROF_SLOTS; k++, h = (h + 1) & (PROF_SLOTS - 1)) {
+        if (pslot[h].fn == fn) return &pslot[h];
+        if (pslot[h].fn == NULL) {
+            pslot[h].fn = fn;
+            return &pslot[h];
+        }
+    }
+    return NULL;
+}
+
+static int pslot_cmp_self(const void* a, const void* b) { return (int)((const PSLOT*)b)->self - (int)((const PSLOT*)a)->self; }
+static int pslot_cmp_incl(const void* a, const void* b) { return (int)((const PSLOT*)b)->incl - (int)((const PSLOT*)a)->incl; }
+
+static void prof_report(void) {
+    static PSLOT sorted[PROF_SLOTS];
+    int i, n = 0;
+    char b[900];
+    for (i = 0; i < PROF_SLOTS; i++) if (pslot[i].fn != NULL) sorted[n++] = pslot[i];
+    host_log("gprof: %u samples, %u outside the game's code (renderer, sound, waiting)", prof_total, prof_host);
+    qsort(sorted, (size_t)n, sizeof *sorted, pslot_cmp_self);
+    {
+        int o = snprintf(b, sizeof b, "gprof self:");
+        for (i = 0; i < n && i < 30; i++) o += snprintf(b + o, sizeof b - o, " %p=%u", sorted[i].fn, sorted[i].self);
+        host_log("%s", b);
+    }
+    qsort(sorted, (size_t)n, sizeof *sorted, pslot_cmp_incl);
+    {
+        int o = snprintf(b, sizeof b, "gprof incl:");
+        for (i = 0; i < n && i < 30; i++) o += snprintf(b + o, sizeof b - o, " %p=%u", sorted[i].fn, sorted[i].incl);
+        host_log("%s", b);
+    }
+    memset(pslot, 0, sizeof pslot);
+    prof_total = prof_host = 0;
+}
+
+static void* prof_main(void* arg) {
+    unsigned ticks = 0;
+    (void)arg;
+    for (;;) {
+        int d, i, n;
+        void* st[64];
+        usleep(1000);
+        d = wd_depth;
+        prof_total++;
+        if (d <= 0) {
+            prof_host++;
+        } else {
+            n = d < 64 ? d : 64;
+            memcpy(st, wd_stack, sizeof(void*) * (size_t)n);
+            {
+                PSLOT* p = pslot_get(st[n - 1]);
+                if (p) p->self++;
+            }
+            for (i = 0; i < n; i++) {
+                int j;
+                for (j = 0; j < i && st[j] != st[i]; j++) {
+                }
+                if (j == i) {
+                    PSLOT* p = pslot_get(st[i]);
+                    if (p) p->incl++;
+                }
+            }
+        }
+        if (++ticks % 10000 == 0) prof_report();
+    }
+    return NULL;
+}
+
+static void prof_thread_start(void) {
+    static lwp_t th;
+    void* stack = memalign(32, 16384);
+    if (stack != NULL && LWP_CreateThread(&th, prof_main, NULL, stack, 16384, 100) == 0) {
+        host_log("gprof: sampling the game's functions each ms");
+    }
+}
+#endif
+
 /* after the log is started: its lines are written from now on by the log thread */
 static void log_thread_start(void) {
     static lwp_t th;
@@ -754,6 +842,9 @@ int main(int argc, char** argv) {
     mkdir(WII_HOME, 0777);
     log_start();
     log_thread_start();
+#ifdef WII_PROFILE
+    prof_thread_start();
+#endif
     PPCExcptCurPanicFn = crash_tramp;
 #ifdef MVC2_BUILD_ID
     host_log("build %s", MVC2_BUILD_ID);
