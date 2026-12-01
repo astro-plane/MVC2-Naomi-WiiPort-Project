@@ -232,9 +232,7 @@ static void conv_level(int format, const void* src, int w, int h, uint8_t* out) 
 }
 
 /* t's texels, and their mip levels, in GX's layout (each level after the one before); 0 when there is no room */
-static unsigned long long pt_cv[4];     /* tex_convert: checks+scan, pool, copying, flush+init */
 static int tex_convert(TEX* t, const RD_TEXTURE* src) {
-    u64 c0 = gettime(), c1, c2, c3;
     int w = src->width, h = src->height, k, levels = 0, efmt;
     size_t bytes = 0, at = 0;
     uint8_t* out;
@@ -299,7 +297,6 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
         bytes += level_bytes(efmt, w >> k > 1 ? w >> k : 1, h >> k > 1 ? h >> k : 1);
     }
     t->w = w, t->h = h, t->levels = levels;
-    c1 = gettime();
     t->pal = efmt == RD_PAL4 ? 4 : efmt == RD_PAL8 ? 8 : 0;
     t->fmt = t->pal == 4 ? GX_TF_CI4 : t->pal == 8 ? GX_TF_CI8 : efmt == RD_RGB565 ? GX_TF_RGB565 : GX_TF_RGB5A3;
     if (tex_pool == NULL && !tex_pool_tried) {
@@ -327,13 +324,11 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
         out = tex_pool + tex_pool_used;
         tex_pool_used += (bytes + 31) & ~(size_t)31;
     }
-    c2 = gettime();
     for (k = 0; k <= levels; k++) {
         int lw = w >> k > 1 ? w >> k : 1, lh = h >> k > 1 ? h >> k : 1;
         conv_level(efmt, k == 0 ? src->texels : src->mip[k], lw, lh, out + at);
         at += level_bytes(efmt, lw, lh);
     }
-    c3 = gettime();
     DCFlushRange(out, bytes);
     t->data = out;
     t->bytes = bytes;
@@ -343,7 +338,6 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
     } else {
         GX_InitTexObj(&t->obj, out, (u16)w, (u16)h, (u8)t->fmt, GX_REPEAT, GX_REPEAT, levels ? GX_TRUE : GX_FALSE);
     }
-    pt_cv[0] += c1 - c0, pt_cv[1] += c2 - c1, pt_cv[2] += c3 - c2, pt_cv[3] += gettime() - c3;
     return 1;
 }
 
@@ -1457,10 +1451,6 @@ void rd_gx_present(void** xfbs, int nxfb) {
         host_log("rd_gx states (a frame): %llu applied in %llu us; %llu textures converted (%llu texels) in %llu us, %llu rewritten unchanged (skipped)",
                  pt_napply / 600, (unsigned long long)ticks_to_microsecs(pt_apply) / 600, pt_nconv / 600, pt_bytes / 600,
                  (unsigned long long)ticks_to_microsecs(pt_conv) / 600, pt_same / 600);
-        host_log("rd_gx convert parts (us a frame): checks+scan %llu, pool %llu, copying %llu, flush+init %llu",
-                 (unsigned long long)ticks_to_microsecs(pt_cv[0]) / 600, (unsigned long long)ticks_to_microsecs(pt_cv[1]) / 600,
-                 (unsigned long long)ticks_to_microsecs(pt_cv[2]) / 600, (unsigned long long)ticks_to_microsecs(pt_cv[3]) / 600);
-        memset(pt_cv, 0, sizeof pt_cv);
         pt_apply = pt_napply = pt_conv = pt_nconv = pt_bytes = pt_same = 0;
         pt_sort = pt_cnt = pt_snd = 0;
         host_log("rd_gx time (us a frame): clip %llu, depth range+setup %llu, opaque+punch %llu, translucent %llu, waiting for the GPU %llu | tris a frame: opaque %llu punch %llu trans %llu",
