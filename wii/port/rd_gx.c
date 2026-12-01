@@ -233,9 +233,7 @@ static void conv_level(int format, const void* src, int w, int h, uint8_t* out) 
 
 /* t's texels, and their mip levels, in GX's layout (each level after the one before); 0 when there is no room */
 static unsigned long long pt_cv[4];     /* tex_convert: checks+scan, pool, copying, flush+init */
-static uint8_t pre4[8192];      /* a PAL4 texture packed while checking it */
 static int tex_convert(TEX* t, const RD_TEXTURE* src) {
-    int pre_ok = 0;
     u64 c0 = gettime(), c1, c2, c3;
     int w = src->width, h = src->height, k, levels = 0, efmt;
     size_t bytes = 0, at = 0;
@@ -272,28 +270,7 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
     /* a PAL4 texture's texels are bytes the game adds to the palette base whole: any past 15 reach entries 16 and up, which
        a 4-bit index can't, so such a texture is made as PAL8 */
     efmt = src->format;
-    if (efmt == RD_PAL4 && levels == 0 && (w & 7) == 0 && (h & 7) == 0 && (size_t)w * (size_t)h / 2 <= sizeof pre4) {
-        /* packed and checked in one look at the texels (they come from memory once, not twice) */
-        const uint8_t* s8 = (const uint8_t*)src->texels;
-        unsigned any = 0;
-        int nt = w / 8, tx, ty, y;
-        for (ty = 0; ty < h / 8; ty++) {
-            for (tx = 0; tx < nt; tx++) {
-                uint8_t* d = pre4 + ((size_t)(ty * nt + tx)) * 32;
-                const uint8_t* r = s8 + (size_t)(ty * 8) * w + tx * 8;
-                for (y = 0; y < 8; y++, r += w, d += 4) {
-                    any |= (unsigned)(r[0] | r[1] | r[2] | r[3] | r[4] | r[5] | r[6] | r[7]);
-                    d[0] = (uint8_t)(r[0] << 4 | (r[1] & 15)), d[1] = (uint8_t)(r[2] << 4 | (r[3] & 15));
-                    d[2] = (uint8_t)(r[4] << 4 | (r[5] & 15)), d[3] = (uint8_t)(r[6] << 4 | (r[7] & 15));
-                }
-            }
-        }
-        if (any & 0xF0) {
-            efmt = RD_PAL8;
-        } else {
-            pre_ok = 1;
-        }
-    } else if (efmt == RD_PAL4) {
+    if (efmt == RD_PAL4) {
         const uint8_t* tx = (const uint8_t*)src->texels;
         size_t q, nq = (size_t)w * (size_t)h;
         unsigned hi = 0;
@@ -353,10 +330,6 @@ static int tex_convert(TEX* t, const RD_TEXTURE* src) {
     c2 = gettime();
     for (k = 0; k <= levels; k++) {
         int lw = w >> k > 1 ? w >> k : 1, lh = h >> k > 1 ? h >> k : 1;
-        if (pre_ok) {
-            memcpy(out, pre4, bytes);
-            break;
-        }
         conv_level(efmt, k == 0 ? src->texels : src->mip[k], lw, lh, out + at);
         at += level_bytes(efmt, lw, lh);
     }
